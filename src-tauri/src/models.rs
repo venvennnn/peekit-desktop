@@ -51,6 +51,8 @@ pub struct SearchResultGroup {
     pub hits: Vec<SearchMatchHit>,
     pub best_hit: SearchMatchHit,
     pub is_locked: bool,
+    pub width: i64,
+    pub height: i64,
 }
 
 mod string_alias {
@@ -69,6 +71,25 @@ pub struct SearchResponse {
     pub waiting_video_count: usize,
     pub used_typo_fallback: bool,
     pub elapsed_ms: u64,
+    pub filter_counts: FilterCounts,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterCounts {
+    pub all: usize,
+    pub spoken: usize,
+    pub screen: usize,
+    pub image: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechWord {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    pub position: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +101,14 @@ pub struct TranscriptSegment {
     pub text: String,
     pub language: Option<String>,
     pub bbox: Option<BoundingBox>,
+    pub words: Vec<SpeechWord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewFrame {
+    pub at_ms: i64,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +129,9 @@ pub struct MediaDetail {
     pub speech_segments: Vec<TranscriptSegment>,
     pub screen_texts: Vec<TranscriptSegment>,
     pub audio_levels: Vec<f32>,
+    pub preview_frames: Vec<PreviewFrame>,
+    pub width: i64,
+    pub height: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,10 +169,28 @@ pub struct HomeData {
     pub recent_searches: Vec<RecentSearch>,
     pub recent_moments: Vec<RecentMoment>,
     pub collections: Vec<CollectionCard>,
+    pub jump_back: Vec<JumpCard>,
     pub indexed_video_count: usize,
     pub indexed_image_count: usize,
     pub waiting_video_count: usize,
     pub folder_count: usize,
+    pub ready_latest: usize,
+    pub latest_total: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JumpCard {
+    pub media_id: String,
+    pub name: String,
+    pub r#type: String,
+    pub duration_ms: i64,
+    pub thumbnail_path: Option<String>,
+    pub at_ms: i64,
+    pub snippet: String,
+    pub kind: String,
+    pub width: i64,
+    pub height: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +226,8 @@ pub struct QueueSummary {
     pub eta_seconds: Option<u64>,
     pub worker_status: String,
     pub jobs: Vec<IndexJobRow>,
+    pub ready_latest: usize,
+    pub latest_total: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,6 +244,7 @@ pub struct StorageInfo {
     pub speech_model_bytes: u64,
     pub ocr_model_bytes: u64,
     pub index_db_bytes: u64,
+    pub preview_bytes: u64,
     pub proxy_cache_bytes: u64,
     pub proxy_cache_limit_bytes: u64,
     pub total_bytes: u64,

@@ -1,35 +1,36 @@
 [package]
-name = "momentiko"
+name = "peekit"
 version = "1.0.0"
 description = "Search inside your videos and images — completely offline"
-authors = ["Momentiko"]
+authors = ["Peekit"]
 edition = "2021"
 license = "Proprietary"
+default-run = "peekit"
 
 [lib]
-name = "momentiko_lib"
+name = "peekit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "momentiko"
+name = "peekit"
 path = "src/main.rs"
 
 [[bin]]
-name = "momentiko-worker"
+name = "peekit-worker-build"
 path = "src/bin/worker.rs"
 
 [features]
-default = []
+default = ["whisper", "ocr"]
 whisper = ["dep:whisper-rs"]
 whisper-metal = ["whisper", "whisper-rs/metal"]
 whisper-vulkan = ["whisper", "whisper-rs/vulkan"]
-ocr = ["dep:ort"]
+ocr = ["dep:oar-ocr"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri = { version = "2.13.1", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
@@ -54,10 +55,10 @@ keyring = "3"
 dirs = "6"
 sysinfo = "0.33"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking"] }
 
-whisper-rs = { version = "0.14", optional = true }
-ort = { version = "2.0.0-rc.9", optional = true }
+whisper-rs = { version = "0.16", optional = true }
+oar-ocr = { version = "0.12", optional = true, default-features = false, features = ["download-binaries", "simd"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Power", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

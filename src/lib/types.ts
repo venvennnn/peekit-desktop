@@ -1,18 +1,10 @@
-export type RouteName =
-  | 'welcome'
-  | 'home'
-  | 'search'
-  | 'folders'
-  | 'processing'
-  | 'settings'
-  | 'player'
-  | 'speedcheck';
+export type RouteName = 'welcome' | 'search' | 'library' | 'settings' | 'player' | 'speedcheck';
 
 export type MediaType = 'video' | 'image';
 
 export type MatchKind = 'spoken' | 'screen' | 'image';
 
-export type SearchFilter = 'All' | 'Videos' | 'Spoken Audio' | 'On-Screen Text' | 'Images';
+export type SearchFilter = 'all' | 'spoken' | 'screen' | 'image';
 
 export type JobStatus = 'WAITING' | 'RUNNING' | 'PAUSED' | 'DONE' | 'FAILED' | 'SKIPPED';
 
@@ -39,11 +31,10 @@ export interface FolderItem {
 
 export interface SearchMatchHit {
   id: string;
-  kind: MatchKind;
+  kind: MatchKind | string;
   startMs: number;
   endMs: number;
   text: string;
-  /** Optional bounding box for image/screen-text highlights (normalized 0..1) */
   bbox?: { x: number; y: number; w: number; h: number } | null;
 }
 
@@ -52,18 +43,20 @@ export interface SearchResultGroup {
   path: string;
   name: string;
   folderName: string;
-  type: MediaType;
+  type: MediaType | string;
   durationMs: number;
   thumbnailPath: string | null;
-  availability: 'available' | 'missing' | 'moved' | 'unsupported';
+  availability: string;
   hits: SearchMatchHit[];
   bestHit: SearchMatchHit;
   isLocked: boolean;
+  width?: number;
+  height?: number;
 }
 
 export interface SearchResponse {
   query: string;
-  filter: SearchFilter;
+  filter: string;
   totalHits: number;
   totalFiles: number;
   groups: SearchResultGroup[];
@@ -71,6 +64,14 @@ export interface SearchResponse {
   waitingVideoCount: number;
   usedTypoFallback: boolean;
   elapsedMs: number;
+  filterCounts?: { all: number; spoken: number; screen: number; image: number };
+}
+
+export interface SpeechWord {
+  startMs: number;
+  endMs: number;
+  text: string;
+  position: number;
 }
 
 export interface TranscriptSegment {
@@ -78,8 +79,9 @@ export interface TranscriptSegment {
   startMs: number;
   endMs: number;
   text: string;
-  language?: string | null;
-  bbox?: { x: number; y: number; w: number; h: number } | null;
+  language: string | null;
+  bbox: { x: number; y: number; w: number; h: number } | null;
+  words?: SpeechWord[];
 }
 
 export interface MediaDetail {
@@ -87,17 +89,20 @@ export interface MediaDetail {
   path: string;
   name: string;
   folderName: string;
-  type: MediaType;
+  type: string;
   durationMs: number;
   sizeBytes: number;
   modifiedAt: string;
   thumbnailPath: string | null;
   playbackUrl: string | null;
   isPreparingProxy: boolean;
-  availability: 'available' | 'missing' | 'moved' | 'unsupported';
+  availability: string;
   speechSegments: TranscriptSegment[];
   screenTexts: TranscriptSegment[];
   audioLevels: number[];
+  previewFrames?: { atMs: number; path: string }[];
+  width?: number;
+  height?: number;
 }
 
 export interface RecentMoment {
@@ -105,8 +110,9 @@ export interface RecentMoment {
   name: string;
   timestampMs: number;
   snippet: string;
-  kind: MatchKind;
+  kind: string;
   thumbnailPath: string | null;
+  durationMs?: number;
 }
 
 export interface RecentSearch {
@@ -114,23 +120,29 @@ export interface RecentSearch {
   searchedAt: string;
 }
 
-export interface CollectionCard {
-  folderId: string;
+export interface JumpCard {
+  mediaId: string;
   name: string;
-  videoCount: number;
-  imageCount: number;
+  type: string;
+  durationMs: number;
   thumbnailPath: string | null;
-  tone: 'coral' | 'mint' | 'cobalt' | 'blue';
+  atMs: number;
+  snippet: string;
+  kind: string;
+  width?: number;
+  height?: number;
 }
 
 export interface HomeData {
   recentSearches: RecentSearch[];
   recentMoments: RecentMoment[];
-  collections: CollectionCard[];
+  jumpBack: JumpCard[];
   indexedVideoCount: number;
   indexedImageCount: number;
   waitingVideoCount: number;
   folderCount: number;
+  readyLatest: number;
+  latestTotal: number;
 }
 
 export interface IndexJobRow {
@@ -138,10 +150,10 @@ export interface IndexJobRow {
   mediaId: string;
   name: string;
   folderName: string;
-  type: MediaType;
+  type: string;
   durationMs: number;
-  stage: 'PROBE' | 'SPEECH' | 'OCR' | 'DONE';
-  status: JobStatus;
+  stage: string;
+  status: string;
   positionMs: number;
   progressPercent: number;
   errorCode: string | null;
@@ -158,10 +170,12 @@ export interface QueueSummary {
   searchableImages: number;
   waitingVideos: number;
   isRunning: boolean;
-  pauseReason: 'BATTERY' | 'LOW_BATTERY' | 'USER' | 'BUSY' | 'DISK_FULL' | null;
+  pauseReason: string | null;
   etaSeconds: number | null;
-  workerStatus: 'OK' | 'STOPPED';
+  workerStatus: string;
   jobs: IndexJobRow[];
+  readyLatest: number;
+  latestTotal: number;
 }
 
 export interface PowerInfo {
@@ -174,6 +188,7 @@ export interface StorageInfo {
   speechModelBytes: number;
   ocrModelBytes: number;
   indexDbBytes: number;
+  previewBytes: number;
   proxyCacheBytes: number;
   proxyCacheLimitBytes: number;
   totalBytes: number;
@@ -197,15 +212,26 @@ export interface AppSettings {
   quickSearchEnabled: boolean;
   quickSearchShortcut: string;
   shortcutConflict: string | null;
-  speechModel: SpeechModel;
-  languageMode: LanguageMode;
+  speechModel: string;
+  languageMode: string;
   tamilOcrEnabled: boolean;
   hasSeenCloseToTrayNotice: boolean;
 }
 
+export interface LicenceConfig {
+  provider: string;
+  mode: string;
+  priceLabel: string;
+  checkoutUrl: string;
+  productId: string;
+  maxComputers: number;
+  freeVideoLimit: number;
+  updatesUrl: string;
+}
+
 export interface SpeedCheckResult {
   filePath: string;
-  model: SpeechModel;
+  model: string;
   elapsedMs: number;
   peakMemoryMb: number;
   usedGpu: boolean;
@@ -213,13 +239,13 @@ export interface SpeedCheckResult {
   transcript: string;
 }
 
-export interface LicenceConfig {
-  provider: string;
-  mode: 'test' | 'live';
-  priceLabel: string;
-  checkoutUrl: string;
-  productId: string;
-  maxComputers: number;
-  freeVideoLimit: number;
-  updatesUrl: string;
+export interface LibraryCard {
+  mediaId: string;
+  name: string;
+  type: string;
+  durationMs: number;
+  thumbnailPath: string | null;
+  status: string;
+  progress: number;
+  positionMs: number;
 }

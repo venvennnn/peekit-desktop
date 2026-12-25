@@ -7,7 +7,7 @@ use crate::models::LicenceState;
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 
-const KEYRING_SERVICE: &str = "app.momentiko.desktop";
+const KEYRING_SERVICE: &str = "com.example.peekit";
 const KEYRING_USER: &str = "licence_activation";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -26,9 +26,8 @@ struct ActivatePayload<'a> {
 
 #[derive(Debug, Deserialize)]
 struct ActivateResponse {
+    id: Option<String>,
     license_key_instance_id: Option<String>,
-    #[serde(default)]
-    active: bool,
     #[serde(default)]
     error: Option<String>,
 }
@@ -101,7 +100,7 @@ impl LicenceProvider for DodoPaymentsProvider {
                 name: device_name,
             })
             .send()
-            .map_err(|_| "No internet connection. Connect once to activate your licence, then Momentiko works offline.".to_string())?;
+            .map_err(|_| "No internet connection. Connect once to activate your licence, then Peekit works offline.".to_string())?;
 
         if !resp.status().is_success() {
             let status = resp.status().as_u16();
@@ -114,13 +113,17 @@ impl LicenceProvider for DodoPaymentsProvider {
         }
 
         let body: ActivateResponse = resp.json().map_err(|e| e.to_string())?;
-        if !body.active && body.license_key_instance_id.is_none() {
+        let instance_id = body
+            .id
+            .or(body.license_key_instance_id)
+            .filter(|s| !s.is_empty());
+        if instance_id.is_none() {
             return Err(body.error.unwrap_or_else(|| "This licence key is not active.".into()));
         }
 
         let stored = StoredActivation {
             license_key: cleaned.to_string(),
-            instance_id: body.license_key_instance_id.unwrap_or_default(),
+            instance_id: instance_id.unwrap_or_default(),
             masked_key: Self::mask_key(cleaned),
             activated_devices: 1,
         };
@@ -132,6 +135,27 @@ impl LicenceProvider for DodoPaymentsProvider {
     }
 
     fn deactivate(&self) -> Result<LicenceState, String> {
+        let stored = self.keyring_entry().ok().and_then(|e| e.get_password().ok()).and_then(|raw| {
+            serde_json::from_str::<StoredActivation>(&raw).ok()
+        });
+        if let Some(stored) = stored {
+            let url = format!("{}/licenses/deactivate", self.config.active_api_base().trim_end_matches('/'));
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(12))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = client
+                .post(&url)
+                .json(&serde_json::json!({
+                    "license_key": stored.license_key,
+                    "license_key_instance_id": stored.instance_id,
+                }))
+                .send()
+                .map_err(|_| "No internet connection. Connect once to release this computer.".to_string())?;
+            if !resp.status().is_success() {
+                return Err("Could not release this computer right now. Please try again.".into());
+            }
+        }
         if let Ok(entry) = self.keyring_entry() {
             let _ = entry.delete_credential();
         }

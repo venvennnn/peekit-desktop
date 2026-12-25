@@ -1,63 +1,77 @@
-# Momentiko — Engineering Decisions (`DECISIONS.md`)
+# Peekit — Engineering Decisions (`DECISIONS.md`)
 
-> Written on 2026-12-24 during the initial build run on Windows 11 (`10.0.26300.0`, Intel Core i7-13620H, 16 GB RAM, RTX 4050 Laptop GPU + Intel UHD Graphics).
+Written on 2026-12-25 during the Peekit rebuild. The previous workspace held an unfinished Momentiko skeleton (different design, worker that probed files and marked them done without transcribing). This run replaces that with Peekit, matching `peekit-desktop-prompt.md` and `design/peekit-app.html`.
 
-## 1. Environment Findings & Constraints
+## 1. Environment
 
-| Tool | Local Status | Impact |
-|---|---|---|
-| Node.js | `v26.2.0` / npm `12.0.2` | Ready. Used to build, type-check, and test the React + TypeScript + Vite frontend. |
-| Git | `2.53.0.windows.2` | Ready. Used for milestone commits. |
-| FFmpeg / FFprobe | `8.1.2-full_build` (gyan.dev) | Installed on system PATH for local testing. **Not bundled** because this build is GPL-licensed (`--enable-gpl`); release installers must bundle an LGPL-only build without GPL/non-free codecs. |
-| Rust / Cargo / `rustc` | **Not installed** | Cannot compile or execute `cargo test` / `cargo tauri build` on this machine. All Rust backend code, worker binary, SQLite/FTS5 schema, platform traits, and GitHub Actions workflows are written cleanly and completely so they build once Rust + platform toolchains are present (locally or in CI). |
-| MSVC Build Tools (`cl.exe`) | **Not installed** | Required on Windows to link native Rust binaries (`whisper.cpp`, `ort`, `rusqlite`). Documented in final steps. |
-| macOS toolchain | Not available (building on Windows) | Cannot test or run macOS builds locally. Platform-specific code is isolated behind traits and `#[cfg(target_os = "macos")]`. |
+This computer is **Ubuntu 24.04.5 LTS x86_64** (Linux 6.12), not Windows or macOS. Linux is out of scope for version 1. I can compile, run unit tests, and exercise the UI here. I cannot honestly claim Windows or macOS runtime behaviour from this machine. GitHub Actions is set up to build unsigned installers on `windows-latest` and `macos-latest`.
 
-## 2. Spec Contradictions / Ambiguities Resolved
+| Tool | Status |
+|---|---|
+| Node.js | v22.24.0 |
+| Rust | 1.101.0 (required: Tauri 2.13.1 MSRV 1.92) |
+| FFmpeg | System 6.1.1 is a **GPL** Ubuntu build. Used only for local development. Release installers must bundle an **LGPL** FFmpeg/FFprobe without GPL or non-free parts. |
+| WebKitGTK | 4.1, for running the Tauri window on this Linux machine |
 
-1. **`laptop` vs `computer`**: The preview images and `.dc.html` source files use `"laptop"` in several strings (Welcome privacy line, Sidebar footer, Folders browse button, Settings header, Unlock checklist, Processing paused note). Section 5 of `desktop-app-build-prompt.md` explicitly states: *"Write 'computer' instead of 'laptop' in the interface."* and *"If a picture disagrees with this document, this document wins."* Every UI string uses `"computer"`.
-2. **Sample artwork rule**: Section 5 states: *"Use `design/art/` only on the welcome and unlock screens. Everywhere else, show thumbnails from the user's own files."* Therefore `design/art/*.png` is imported only inside `WelcomeScreen` and `UnlockDialog`. Home, Search, Player, Folders, Quick Search, and Processing show real thumbnails generated from the user's files (or crisp icon/monogram placeholders when a thumbnail isn't ready yet).
-3. **No fake data in running app**: Section 2 rule 2 forbids mock transcripts, hard-coded search hits, invented progress, or random waveform bars. When running inside Tauri, every screen reads strictly from SQLite via IPC. When opened in a browser outside Tauri (for visual inspection), the UI renders honest empty states with a subtle dev-only notice instead of fake search results.
-4. **Dodo Payments without a secret API key**: Section 12 forbids embedding any secret API key in the desktop app. Dodo Payments supports public licence key activation/validation/deactivation endpoints (`/licenses/activate`, `/licenses/validate`, `/licenses/deactivate`) using only the `license_key` and optional `instance_name` — no bearer secret key required. We wrap this in `LicenceProvider` and read the checkout URL, product ID, price (`[YOUR PRICE]`), and mode (`test`/`live`) from `config/licence.json`. Until a real checkout URL and price are configured, the Unlock checkout button stays disabled in release builds.
-5. **Tamil OCR model**: Section 8 allows including Tamil OCR if licence and size allow, labelled `"experimental"` in Settings. PP-OCR mobile models are Apache-2.0 licensed, so we expose the Tamil option in the `TextEngine` configuration and Settings UI, explicitly labelled `"experimental"`.
-6. **FFmpeg H.264 licensing**: Release builds must use an LGPL-only FFmpeg build (without `libx264`). Temporary H.264 playback proxies and 15-second share clips encode using OS-native hardware encoders: `h264_videotoolbox` on macOS and `h264_mf` (Media Foundation) on Windows.
-7. **macOS Accessibility permission**: Global shortcuts use Carbon/CGEvent via `tauri-plugin-global-shortcut` which does **not** require macOS Accessibility permission for standard hotkeys. We do not request Accessibility permission.
-8. **Window controls on Windows vs macOS**: On Windows we draw custom frameless-style right-aligned Minimize/Maximize/Close buttons matching the design previews (`decorations: false`). On macOS we use native overlay title bar (`titleBarStyle: "Overlay"`) and shift the sidebar logo down to clear the traffic lights.
-9. **Dev-only Speed check page**: Section 11 asks for a Speed check page in development builds only. It is wired behind `import.meta.env.DEV` so it is tree-shaken from production builds.
+## 2. Spec notes and how they are handled
 
-## 3. Planned Architecture & Versions
+1. **App identifier.** The prompt still says `[YOUR APP ID]`. The identifier is `com.example.peekit`, defined once in `src-tauri/tauri.conf.json`.
+2. **Linux.** Version 1 targets Windows 11 x64 and macOS 13+ Apple silicon. Linux support exists only so this build machine can run the app. Suggested folders on Linux use Videos, Pictures, Downloads, Documents when those directories exist.
+3. **Prototype vs prompt.** The prototype includes sample videos, phone layout, a Desktop/Phone/Welcome review bar, guessed word timings, formula waveforms, and “opens in the real app” toasts. The prompt wins: real user files, desktop layout only, real timings and loudness, real actions.
+4. **Welcome art.** Only `call` is used on the welcome screen. Unlock uses `paint`, `pasta` and `router`. Those drawings never appear as if they were the user’s videos.
+5. **Tamil OCR.** PP-OCRv4 Tamil mobile (`ta_PP-OCRv4_rec_mobile.onnx`, Apache-2.0, ~22 MB) is bundled and labelled **experimental** in Settings.
+6. **Dodo Payments.** Activate / validate / deactivate are public endpoints and need no secret API key. Checkout URL and price live in `config/licence.json`. Until those are filled in, the checkout button stays disabled in release builds and the price shows `[YOUR PRICE]`.
+7. **Activation response.** Dodo returns the instance id as `id` (`lki_…`). That value is stored for deactivation.
+8. **macOS Accessibility.** Global shortcuts use Tauri’s global-shortcut plugin. Accessibility permission is not requested.
+9. **Network.** The only outbound request is licence activate/deactivate/validate. Fonts are bundled. Models ship with the installer. `oar-ocr` is built **without** `auto-download`.
+10. **OCR crate.** The prompt asks for PP-OCR mobile models through ONNX Runtime. `oar-ocr` 0.12.0 (Apache-2.0) runs those ONNX models locally. Models and dictionaries are loaded from the app bundle, never fetched at runtime.
+11. **`ort` has no 2.0 stable.** `oar-ocr` 0.12.0 pins `ort = 2.0.0-rc.15`, which is the current ONNX Runtime binding. Recorded here because the prompt asked for latest stable; there is no stable `ort` 2.0.
+12. **TypeScript 7.** Latest stable is 7.1.2. If the React/Vite toolchain rejects it, the project will pin the newest TypeScript that type-checks and this file will say so.
+13. **Speed numbers.** No performance figure is reported unless it was measured on a named computer.
+14. **FFmpeg H.264.** Temporary playback copies and 15-second share clips encode with `h264_videotoolbox` on Mac and `h264_mf` on Windows. Linux development uses `libx264` only when the system encoder path is unavailable, and that path is not a release target.
+15. **Windows 10 / Intel Mac.** No special cases were added. They are untested.
+16. **Suggested folders start switched off.** They are listed on Library so the user can turn them on. Peekit does not index Videos, Pictures, Downloads or Documents until that happens.
+17. **Linux folder suggestions.** This development machine had no XDG Videos/Pictures folders, so Linux suggestions also fall back to `~/Videos`, `~/Pictures`, `~/Downloads` and `~/Documents` when those directories exist.
+18. **Asset URLs.** The Tauri web view loads local thumbnails and videos from `http://asset.localhost`. The content security policy allows that origin, plus `https://asset.localhost` and `asset:`.
+19. **Sidecars.** Tauri will not compile unless `peekit-worker`, `ffmpeg` and `ffprobe` exist under `src-tauri/binaries/` with the target-triple suffix. The worker is itself one of those sidecars, so CI places a placeholder worker file, builds the real worker, then replaces the placeholder. LGPL helpers are downloaded before that build. Git Bash on the Windows runner has no `unzip`, so the Windows helper script unpacks with Python when needed.
+20. **macOS FFmpeg.** The unsigned macOS build bundles the static LGPL arm64 helpers from `PattingHead/cutdone-ffmpeg` release `ffmpeg-9.0.2-darwin-arm64-r2`, checked by SHA-256. Intel Mac helpers are not produced in this workflow.
+21. **OCR downloads.** ModelScope paths used earlier returned 404. CI now fetches the same PP-OCR mobile files from the Hugging Face mirror `DjB314/RapidOCR` (`v3.9.2`). The Devanagari mobile export on that mirror is the public RapidOCR file; a previously downloaded local copy differed by a few kilobytes and is left in place on this machine because the download script skips files that already exist.
+22. **Spoken language auto.** Whisper’s `detect_language` flag stops after naming the language and returns no transcript. Automatic mode now sets the language to `auto` and leaves detection-only off, so the default setting still writes spoken words.
+23. **Graphics card fallback.** The macOS build enables whisper.cpp Metal. If the model cannot load on the graphics card, Peekit loads it again on the processor. The Windows Vulkan backend needs the Vulkan SDK at compile time, and that SDK is not assumed on the GitHub Windows runner, so the Windows CI build stays on the processor until that toolchain is added.
+24. **Search cards.** A result card shows the stored preview frame nearest the best spoken or on-screen match. Filename rows are indexed once per file. Filename hits are left out of the time chips.
+25. **Player still frame.** Until the video can paint, the player shows the stored preview nearest the opening second. On this Ubuntu machine the system WebKit had no H.264 decoder until `gstreamer1.0-libav` was installed for local testing. That package is not part of the Windows or macOS app.
+26. **Worker binary name.** The cargo binary is `peekit-worker-build`, then copied to the sidecar name `peekit-worker`. A Windows MSI fails if both files install `peekit-worker.exe`.
+27. **Unsigned CI builds.** Blank Apple signing secrets are removed before `tauri build`. A blank certificate makes the macOS bundler try to sign and fail.
+28. **Welcome wave.** The welcome sound wave uses the prototype drawing formula. It is part of the welcome illustration, not loudness from a user's video.
+29. **Speed check memory.** The development speed check reports the app process peak resident memory measured during the run.
+30. **Folder picker.** The folder and video pickers run off the window thread. A blocking picker on that thread froze the Peekit window on this Ubuntu machine after Add a folder.
 
-### Frontend
-- **React** `^19.1.0` + **React DOM** `^19.1.0` (MIT)
-- **TypeScript** `^5.8.3` (Apache-2.0)
-- **Vite** `^6.3.5` (MIT)
-- **@tauri-apps/api** `^2.5.0` (MIT / Apache-2.0)
-- **@fontsource/figtree** `^5.2.5` (SIL OFL 1.1) — bundles Figtree locally so no Google Fonts network request is ever made.
-- **Vitest** `^3.1.2` + **@testing-library/react** (MIT) — unit & component tests.
-- Plain CSS variables (`src/styles/tokens.css`) matching the exact design tokens in Section 5.
+## 3. Libraries and models
 
-### Rust Backend (`src-tauri/`)
-- **Tauri 2** (`tauri = "2"`, `tauri-plugin-dialog = "2"`, `tauri-plugin-global-shortcut = "2"`, `tauri-plugin-autostart = "2"`, `tauri-plugin-single-instance = "2"`, `tauri-plugin-clipboard-manager = "2"`, `tauri-plugin-opener = "2"`) — MIT / Apache-2.0.
-- **SQLite + FTS5**: `rusqlite = { version = "0.35", features = ["bundled-full", "modern_sqlite"] }` — MIT. Accessed strictly from Rust.
-- **File watching**: `notify = "8"` + `notify-debouncer-mini = "0.6"` — CC0-1.0 / MIT.
-- **Secure storage**: `keyring = "3"` — MIT / Apache-2.0 (Windows Credential Manager & macOS Keychain).
-- **Speech to text**: `whisper-rs = "0.14"` (Unlicense) behind `SpeechEngine` trait, optional cargo feature `whisper` so CI and dev builds can compile and test cleanly with or without prebuilt LLVM/whisper toolchains. Uses quantized multilingual models (`ggml-base-q5_1.bin` and `ggml-small-q5_1.bin`, MIT).
-  - Speed-up: `metal` feature on macOS Apple Silicon, `vulkan` feature on Windows with automatic CPU fallback.
-- **On-screen text**: `ort = "2.0.0-rc.9"` (MIT / Apache-2.0) behind `TextEngine` trait, optional cargo feature `ocr`. Loads PP-OCRv4 mobile ONNX models (Apache-2.0) for Latin, Devanagari, and experimental Tamil scripts.
-- **Image processing**: `image = "0.25"` (MIT / Apache-2.0) for perceptual hashing (frame dedup) and rotation handling.
-- **HTTP client (strictly licence activation/deactivation only)**: `reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }` (MIT / Apache-2.0). No other outbound network calls exist anywhere in the codebase.
-- **Serialization & async**: `serde`, `serde_json`, `tokio`, `uuid`, `chrono`, `thiserror`, `tracing` — MIT / Apache-2.0.
-- **Worker process**: Separate binary `momentiko-worker` (`src-tauri/src/bin/worker.rs`) communicating over stdin/stdout JSON-lines. Main app spawns it at low priority, monitors heartbeats/exit codes, marks crashed files as `FAILED` with error code `WORKER_CRASHED`, and continues processing the queue.
-- **Free plan limit**: Single constant `FREE_VIDEO_LIMIT: usize = 20` in `src-tauri/src/config.rs` (mirrored in frontend display via IPC state so there is a single source of truth).
+See `LICENSES.md`. Planned versions:
 
-## 4. Build Order Progress (Section 14)
+- Tauri 2.13.1, `@tauri-apps/api` 2.13.0, `@tauri-apps/cli` 2.13.1
+- React 19.3.1, Vite 8.4.6, TypeScript 7.1.2
+- whisper-rs 0.16.0 with `ggml-base-q5_1.bin` and `ggml-small-q5_1.bin` (MIT)
+- Silero VAD `ggml-silero-v5.1.2.bin` for whisper.cpp VAD
+- PP-OCRv4 mobile det + latin / Devanagari / Tamil rec (Apache-2.0)
+- rusqlite with bundled SQLite and FTS5
+- notify 8 for folder watching
 
-1. Foundation (project, tokens, Figtree, navigation, sidebar, window controls, DB schema & migrations, CI workflow)
-2. Engines (`SpeechEngine`, `TextEngine`, `VisualEngine` stub, FFmpeg media helper, worker binary, unit tests)
-3. Folders & processing (suggested OS folders, cloud placeholder detection, symlink loop safety, fingerprinting, queue, power rules, `FoldersScreen`, `ProcessingScreen`)
-4. Search (FTS5 + Latin transliteration + ranking + filters + typo fallback, `HomeScreen`, `SearchScreen`)
-5. Player (native HTML5 playback + temp H.264 proxy manager capped at 2 GB, real waveform from `AudioLevels`, transcript sync with user-scroll pause, copy, share 15s clip, show in folder)
-6. Quick search (`#quick` window, global shortcut with conflict handling, tray/menu bar, pointer-screen positioning)
-7. Settings & states (all Settings panels, empty/error states, privacy-safe problem report, open-source licences view, dev Speed check)
-8. Unlock (free 20-video moving window, locked match count, `LicenceProvider` + Dodo Payments, secure keyring storage, `UnlockDialog`)
-9. Release (benchmark script, accessibility polish, test suite verification, packaging configs, `STORE_TEXT.md`, final report)
+## 4. Architecture
+
+- One Tauri app, React UI, SQLite only from Rust.
+- `peekit-worker` is a separate process. Speech and OCR run there. A crash marks the file `FAILED` / `WORKER_CRASHED` and the queue continues.
+- Platform traits: `SpeechEngine`, `TextEngine`, `PowerStatus`, `SystemShell`, `LicenceProvider`. `VisualEngine` is an empty interface and is not shown in the UI.
+- Free plan limit is `FREE_VIDEO_LIMIT = 20` in `src-tauri/src/config.rs`.
+- Springs live outside React state. Animation frames write DOM styles directly.
+
+## 5. Test media
+
+No user recordings were provided. Automated tests use generated fixtures, labelled as sample data:
+
+- Speech: eSpeak NG synthesis of known English sentences, written to `testdata/` at test time.
+- On-screen text: FFmpeg `drawtext` frames with known strings.
+- Search ranking tests insert labelled rows into an in-memory database.
+
+Where each fixture came from is listed in `LICENSES.md`.

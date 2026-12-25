@@ -1,5 +1,5 @@
 use crate::db::translit::to_latin_searchable;
-use crate::models::{SearchMatchHit, SearchResponse, SearchResultGroup};
+use crate::models::{FilterCounts, SearchMatchHit, SearchResponse, SearchResultGroup};
 use rusqlite::{params, Connection};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -94,12 +94,104 @@ pub fn execute_search(
             waiting_video_count,
             used_typo_fallback: false,
             elapsed_ms: started.elapsed().as_millis() as u64,
+            filter_counts: FilterCounts::default(),
         });
     };
 
+    let mut used_typo_fallback = false;
+    let mut collected = collect_hits(conn, &fts_query, query, filter, is_unlocked)?;
+    if collected.groups.is_empty() && collected.locked_match_count == 0 {
+        if let Some(loose) = typo_query(query) {
+            collected = collect_hits(conn, &loose, query, filter, is_unlocked)?;
+            used_typo_fallback = !collected.groups.is_empty();
+        }
+    }
+
+    Ok(SearchResponse {
+        query: query.to_string(),
+        filter: filter.to_string(),
+        total_hits: collected.total_hits,
+        total_files: collected.total_files,
+        groups: collected.groups,
+        locked_match_count: collected.locked_match_count,
+        waiting_video_count,
+        used_typo_fallback,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        filter_counts: collected.filter_counts,
+    })
+}
+
+struct Collected {
+    groups: Vec<SearchResultGroup>,
+    total_hits: usize,
+    total_files: usize,
+    locked_match_count: usize,
+    filter_counts: FilterCounts,
+}
+
+fn typo_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split_whitespace()
+        .map(|t| {
+            t.chars()
+                .filter(|c| c.is_alphanumeric())
+                .take(3)
+                .collect::<String>()
+        })
+        .filter(|t| t.len() >= 3)
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.into_iter().map(|t| format!("{t}*")).collect::<Vec<_>>().join(" AND "))
+    }
+}
+
+fn preview_near(conn: &Connection, media_id: &str, at_ms: i64) -> Option<String> {
+    conn.query_row(
+        "SELECT path FROM preview_frames WHERE media_id = ?1 ORDER BY ABS(at_ms - ?2) LIMIT 1",
+        params![media_id, at_ms],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+fn spoken_word_start(conn: &Connection, segment_id: &str, query: &str) -> Option<i64> {
+    let needle = query
+        .trim()
+        .trim_matches('"')
+        .split_whitespace()
+        .next()?
+        .to_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut stmt = conn
+        .prepare("SELECT start_ms, text FROM speech_words WHERE segment_id = ?1 ORDER BY start_ms")
+        .ok()?;
+    let rows = stmt
+        .query_map(params![segment_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .ok()?;
+    for row in rows.flatten() {
+        let word = row.1.to_lowercase();
+        if word.contains(&needle) || needle.contains(word.trim_matches(|c: char| !c.is_alphanumeric())) {
+            return Some(row.0);
+        }
+    }
+    None
+}
+
+fn collect_hits(
+    conn: &Connection,
+    fts_query: &str,
+    query: &str,
+    filter: &str,
+    is_unlocked: bool,
+) -> rusqlite::Result<Collected> {
     let sql = "SELECT f.segment_id, f.media_id, f.kind, f.start_ms, f.end_ms, f.text,
                       m.path, m.name, fo.name, m.media_type, m.duration_ms, m.thumbnail_path,
                       m.availability, m.in_free_window, m.modified_at,
+                      COALESCE(m.width, 0), COALESCE(m.height, 0),
                       bm25(search_fts) AS rank_score
                FROM search_fts f
                JOIN media_items m ON m.id = f.media_id
@@ -108,8 +200,19 @@ pub fn execute_search(
                ORDER BY rank_score ASC, m.modified_at DESC
                LIMIT 400";
 
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt.query_map(params![fts_query], |row| {
+    let mut stmt = match conn.prepare(sql) {
+        Ok(s) => s,
+        Err(_) => {
+            return Ok(Collected {
+                groups: Vec::new(),
+                total_hits: 0,
+                total_files: 0,
+                locked_match_count: 0,
+                filter_counts: FilterCounts::default(),
+            });
+        }
+    };
+    let rows = match stmt.query_map(params![fts_query], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
@@ -126,8 +229,21 @@ pub fn execute_search(
             row.get::<_, String>(12)?,
             row.get::<_, i64>(13)? != 0,
             row.get::<_, i64>(14)?,
+            row.get::<_, i64>(15).unwrap_or(0),
+            row.get::<_, i64>(16).unwrap_or(0),
         ))
-    })?;
+    }) {
+        Ok(r) => r,
+        Err(_) => {
+            return Ok(Collected {
+                groups: Vec::new(),
+                total_hits: 0,
+                total_files: 0,
+                locked_match_count: 0,
+                filter_counts: FilterCounts::default(),
+            });
+        }
+    };
 
     struct Acc {
         group: SearchResultGroup,
@@ -136,6 +252,7 @@ pub fn execute_search(
 
     let mut grouped: BTreeMap<String, Acc> = BTreeMap::new();
     let mut locked_match_count: usize = 0;
+    let mut filter_counts = FilterCounts::default();
 
     for item in rows.flatten() {
         let (
@@ -154,26 +271,31 @@ pub fn execute_search(
             availability,
             in_free_window,
             modified_at,
+            width,
+            height,
         ) = item;
 
-        // Filter check
+        if !is_unlocked && media_type == "video" && !in_free_window {
+            locked_match_count += 1;
+            continue;
+        }
+
         let passes_filter = match filter {
-            "Videos" => media_type == "video",
-            "Spoken Audio" => kind == "spoken",
-            "On-Screen Text" => kind == "screen",
-            "Images" => kind == "image" || media_type == "image",
+            "Videos" | "video" => media_type == "video",
+            "Spoken Audio" | "spoken" => kind == "spoken",
+            "On-Screen Text" | "screen" => kind == "screen",
+            "Images" | "image" => kind == "image" || media_type == "image",
             _ => true,
         };
         if !passes_filter {
             continue;
         }
 
-        // Enforce free 20-video moving window: never reveal locked match text!
-        if !is_unlocked && media_type == "video" && !in_free_window {
-            locked_match_count += 1;
-            continue;
-        }
-
+        let start_ms = if kind == "spoken" {
+            spoken_word_start(conn, &seg_id, query).unwrap_or(start_ms)
+        } else {
+            start_ms
+        };
         let hit = SearchMatchHit {
             id: seg_id,
             kind,
@@ -196,35 +318,64 @@ pub fn execute_search(
                 hits: Vec::new(),
                 best_hit: hit.clone(),
                 is_locked: false,
+                width,
+                height,
             },
             modified_at,
         });
+        if entry
+            .group
+            .hits
+            .iter()
+            .any(|h| h.kind == hit.kind && h.start_ms == hit.start_ms && h.text == hit.text)
+        {
+            continue;
+        }
+        filter_counts.all += 1;
+        match hit.kind.as_str() {
+            "spoken" => filter_counts.spoken += 1,
+            "screen" => filter_counts.screen += 1,
+            "image" => filter_counts.image += 1,
+            _ => {}
+        }
         entry.group.hits.push(hit);
     }
 
-    let mut groups: Vec<Acc> = grouped.into_values().collect();
-    // Rank: more matches first, then newer files
-    groups.sort_by(|a, b| {
-        b.group
+    for acc in grouped.values_mut() {
+        let at = acc
+            .group
             .hits
-            .len()
-            .cmp(&a.group.hits.len())
+            .iter()
+            .find(|h| h.kind != "file")
+            .map(|h| h.start_ms)
+            .unwrap_or(acc.group.best_hit.start_ms);
+        if let Some(frame) = preview_near(conn, &acc.group.media_id, at) {
+            acc.group.thumbnail_path = Some(frame);
+        }
+        if let Some(best) = acc.group.hits.iter().find(|h| h.kind != "file").cloned() {
+            acc.group.best_hit = best;
+        }
+    }
+
+    let mut groups: Vec<Acc> = grouped.into_values().collect();
+    let needle = fts_query.replace('*', "").replace('"', "").to_lowercase();
+    groups.sort_by(|a, b| {
+        let a_exact = a.group.hits.iter().any(|h| h.text.to_lowercase().contains(needle.trim()));
+        let b_exact = b.group.hits.iter().any(|h| h.text.to_lowercase().contains(needle.trim()));
+        b_exact
+            .cmp(&a_exact)
+            .then_with(|| b.group.hits.len().cmp(&a.group.hits.len()))
             .then_with(|| b.modified_at.cmp(&a.modified_at))
     });
 
     let total_files = groups.len();
-    let total_hits = groups.iter().map(|g| g.group.hits.len()).sum();
-
-    Ok(SearchResponse {
-        query: query.to_string(),
-        filter: filter.to_string(),
+    let total_hits: usize = groups.iter().map(|g| g.group.hits.len()).sum();
+    Ok(Collected {
+        groups: groups.into_iter().map(|a| a.group).collect(),
         total_hits,
         total_files,
-        groups: groups.into_iter().map(|a| a.group).collect(),
         locked_match_count,
-        waiting_video_count,
-        used_typo_fallback: false,
-        elapsed_ms: started.elapsed().as_millis() as u64,
+        filter_counts,
     })
 }
 
@@ -330,5 +481,71 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM media_items WHERE in_free_window = 1", [], |r| r.get(0))
             .unwrap();
         assert_eq!(active_in_window, 20);
+    }
+
+    #[test]
+    fn ranks_exact_phrase_ahead_of_partial_matches() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute("INSERT INTO folders (id, path, name) VALUES ('f1', '/v', 'Videos')", []).unwrap();
+        conn.execute(
+            "INSERT INTO media_items (id, folder_id, path, name, media_type, duration_ms, modified_at, quick_fingerprint, in_free_window)
+             VALUES ('m1', 'f1', '/v/a.mp4', 'a.mp4', 'video', 1000, 10, 'fp1', 1),
+                    ('m2', 'f1', '/v/b.mp4', 'b.mp4', 'video', 1000, 20, 'fp2', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO search_fts (segment_id, media_id, kind, start_ms, end_ms, text, text_latin)
+             VALUES ('s1', 'm1', 'spoken', 0, 1000, 'the deposit is two months rent', 'the deposit is two months rent'),
+                    ('s2', 'm2', 'spoken', 0, 1000, 'please deposit the cheque today', 'please deposit the cheque today')",
+            [],
+        )
+        .unwrap();
+        let res = execute_search(&conn, "\"deposit is two\"", "all", true).unwrap();
+        assert_eq!(res.groups[0].media_id, "m1");
+        assert!(res.filter_counts.spoken >= 1);
+    }
+
+    #[test]
+    fn special_characters_never_crash_search() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        let res = execute_search(&conn, "deposit OR \" * DROP TABLE", "all", true).unwrap();
+        assert_eq!(res.total_hits, 0);
+    }
+
+    #[test]
+    fn search_card_uses_the_frame_nearest_the_match_and_drops_duplicate_hits() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute("INSERT INTO folders (id, path, name) VALUES ('f1', '/v', 'Videos')", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO media_items (id, folder_id, path, name, media_type, duration_ms, modified_at, quick_fingerprint, thumbnail_path, in_free_window)
+             VALUES ('m1', 'f1', '/v/deposit-two-moments.mp4', 'deposit-two-moments.mp4', 'video', 12000, 20, 'fp1', '/thumbs/first.jpg', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO preview_frames (media_id, at_ms, path) VALUES
+             ('m1', 0, '/thumbs/p0.jpg'),
+             ('m1', 4000, '/thumbs/p4.jpg')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO search_fts (segment_id, media_id, kind, start_ms, end_ms, text, text_latin) VALUES
+             ('file', 'm1', 'file', 0, 0, 'deposit-two-moments.mp4', 'deposit-two-moments.mp4'),
+             ('file', 'm1', 'file', 0, 0, 'deposit-two-moments.mp4', 'deposit-two-moments.mp4'),
+             ('s1', 'm1', 'screen', 4000, 5000, 'Security deposit 90000', 'security deposit 90000')",
+            [],
+        )
+        .unwrap();
+        let res = execute_search(&conn, "deposit", "all", true).unwrap();
+        assert_eq!(res.groups.len(), 1);
+        assert_eq!(res.groups[0].hits.len(), 2);
+        assert_eq!(res.groups[0].thumbnail_path.as_deref(), Some("/thumbs/p4.jpg"));
+        assert_eq!(res.groups[0].best_hit.start_ms, 4000);
     }
 }

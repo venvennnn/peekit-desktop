@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Narrow least-privilege permissions for Momentiko main and quick windows. No general filesystem or shell access is granted to the webview.",
+  "description": "Narrow least-privilege permissions for Peekit main and quick windows. No general filesystem or shell access is granted to the webview.",
   "windows": ["main", "quick"],
   "permissions": [
     "core:default",

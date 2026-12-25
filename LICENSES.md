@@ -1,6 +1,6 @@
 # Open-Source Licences (`LICENSES.md`)
 
-Every library, font, tool, and model chosen for Momentiko allows use in a paid, closed-source desktop application. This list is also displayed inside the app under **Settings → Open-source licences**.
+Every library, font, tool, and model chosen for Peekit allows use in a paid, closed-source desktop application. This list is also displayed inside the app under **Settings → Open-source licences**.
 
 ## Frontend Dependencies
 
@@ -26,7 +26,8 @@ Every library, font, tool, and model chosen for Momentiko allows use in a paid, 
 | `image` | MIT OR Apache-2.0 | Yes | Frame hashing & EXIF rotation |
 | `reqwest` (`rustls-tls`) | MIT OR Apache-2.0 | Yes | Licence activation/deactivation only |
 | `whisper-rs` (optional feature) | Unlicense | Yes | Bindings to `whisper.cpp` |
-| `ort` (optional feature) | MIT OR Apache-2.0 | Yes | ONNX Runtime Rust bindings |
+| `oar-ocr` 0.12 (optional feature) | Apache-2.0 | Yes | PP-OCR via ONNX Runtime. Built without model auto-download. |
+| `ort` 2.0.0-rc.15 (via oar-ocr) | MIT OR Apache-2.0 | Yes | ONNX Runtime Rust bindings. No stable 2.0 release exists yet. |
 | `thiserror` / `uuid` / `chrono` / `tracing` / `walkdir` / `blake3` | MIT / Apache-2.0 / CC0 | Yes | Utilities, file walking, quick fingerprinting |
 | `sysinfo` | MIT | Yes | CPU load / core count / battery awareness |
 
@@ -39,7 +40,7 @@ Every library, font, tool, and model chosen for Momentiko allows use in a paid, 
 | Whisper multilingual `small` (`ggml-small-q5_1.bin`) | MIT | Yes | Quantized multilingual speech model |
 | PP-OCRv4 mobile (Latin, Devanagari, Tamil experimental) | Apache-2.0 | Yes | On-screen text detection & recognition via ONNX Runtime |
 | ONNX Runtime | MIT | Yes | Cross-platform OCR inference runtime |
-| FFmpeg / FFprobe (**LGPL build only**) | LGPL-2.1+ | Yes (with dynamic linking / LGPL notice) | **Do not bundle GPL builds.** System encoders (`h264_mf` on Windows, `h264_videotoolbox` on macOS) are used for H.264 output. |
+| FFmpeg / FFprobe (**LGPL build only**) | LGPL-2.1+ | Yes (with LGPL notice and corresponding source) | **Do not bundle GPL builds.** Windows CI uses the BtbN win64 LGPL build. macOS CI uses the PattingHead static LGPL arm64 build (`ffmpeg-9.0.2-darwin-arm64-r2`). System encoders (`h264_mf` on Windows, `h264_videotoolbox` on macOS) are used for H.264 output. Corresponding source for the macOS helpers is published with that release. |
 
 ## Test Recordings
 

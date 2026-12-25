@@ -3,6 +3,11 @@ export function isMacOS(): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 }
 
+export function isWindows(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Win/i.test(navigator.platform || navigator.userAgent);
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -20,7 +25,9 @@ export function revealLabel(): string {
 }
 
 export function startupLabel(): string {
-  return isMacOS() ? 'Open at login' : 'Start with Windows';
+  if (isMacOS()) return 'Open at login';
+  if (isWindows()) return 'Start with Windows';
+  return 'Open at login';
 }
 
 export function backgroundAreaLabel(): string {
