@@ -22,7 +22,7 @@ Resume from the first unchecked item.
 - Native Peekit window on this Ubuntu machine: search for “deposit” returned real hits in `deposit-sample.mp4` and `deposit-two-moments.mp4`. Result cards showed the frame nearest the match. Opening the 00:04 match played from that second, the clock advanced, and Next match moved the picture to the later deposit frame. Library showed both videos ready.
 - Frontend `tsc`, Vitest (7 tests), and Vite production build passed.
 - Rust `cargo test --lib`: 13 tests passed.
-- GitHub Actions on `bde8a61` failed while building the worker: Tauri requires the `peekit-worker` sidecar to exist before that worker can compile. The sidecar script now places a placeholder, builds the worker, and replaces the placeholder. Windows and macOS runtime are still unconfirmed here.
+- GitHub Actions on `2e6e37e` compiled and passed Rust tests on Windows and macOS. Windows NSIS finished, then the MSI failed because `peekit-worker.exe` was installed twice. macOS compiled the app, then signing failed because the Apple certificate secret was blank. Those packaging steps are being corrected. Windows and macOS runtime are still unconfirmed here.
 
 ## Still open
 - Motion is started (search docking, peek, card springs, player open path, leap, skim wave, welcome hop, unlock drag) and still needs a full side-by-side pass against `design/peekit-app.html`.

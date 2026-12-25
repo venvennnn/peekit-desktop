@@ -40,6 +40,8 @@ This computer is **Ubuntu 24.04.5 LTS x86_64** (Linux 6.12), not Windows or macO
 23. **Graphics card fallback.** The macOS build enables whisper.cpp Metal. If the model cannot load on the graphics card, Peekit loads it again on the processor. The Windows Vulkan backend needs the Vulkan SDK at compile time, and that SDK is not assumed on the GitHub Windows runner, so the Windows CI build stays on the processor until that toolchain is added.
 24. **Search cards.** A result card shows the stored preview frame nearest the best spoken or on-screen match. Filename rows are indexed once per file. Filename hits are left out of the time chips.
 25. **Player still frame.** Until the video can paint, the player shows the stored preview nearest the opening second. On this Ubuntu machine the system WebKit had no H.264 decoder until `gstreamer1.0-libav` was installed for local testing. That package is not part of the Windows or macOS app.
+26. **Worker binary name.** The cargo binary is `peekit-worker-build`, then copied to the sidecar name `peekit-worker`. A Windows MSI fails if both files install `peekit-worker.exe`.
+27. **Unsigned CI builds.** Blank Apple signing secrets are removed before `tauri build`. A blank certificate makes the macOS bundler try to sign and fail.
 
 ## 3. Libraries and models
 

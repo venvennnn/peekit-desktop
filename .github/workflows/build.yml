@@ -71,6 +71,7 @@ jobs:
         run: cargo test --lib
 
       - name: Build Peekit desktop installer (unsigned if secrets are absent)
+        shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -79,7 +80,15 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx @tauri-apps/cli build --bundles ${{ matrix.bundles }} ${{ matrix.cargo_features && format('-- --features {0}', matrix.cargo_features) || '' }}
+        run: |
+          # Empty secrets are still present as blank environment variables.
+          # Tauri treats a blank Apple certificate as a signing request and fails.
+          for name in TAURI_SIGNING_PRIVATE_KEY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              unset "$name"
+            fi
+          done
+          npx @tauri-apps/cli build --bundles ${{ matrix.bundles }} ${{ matrix.cargo_features && format('-- --features {0}', matrix.cargo_features) || '' }}
 
       - name: Upload installers
         uses: actions/upload-artifact@v4

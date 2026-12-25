@@ -16,7 +16,7 @@ name = "peekit"
 path = "src/main.rs"
 
 [[bin]]
-name = "peekit-worker"
+name = "peekit-worker-build"
 path = "src/bin/worker.rs"
 
 [features]

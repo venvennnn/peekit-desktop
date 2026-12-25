@@ -49,12 +49,14 @@ if [[ -n "${CARGO_FEATURES:-}" ]]; then
   FEATURE_ARGS=(--features "$CARGO_FEATURES")
 fi
 
+# The cargo binary uses a different name from the sidecar. On Windows, an MSI
+# fails if both the cargo output and the sidecar install peekit-worker.exe.
 if [[ "$PROFILE" == "release" ]]; then
-  cargo build --release --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
-  SRC="$ROOT/src-tauri/target/release/peekit-worker${EXT}"
+  cargo build --release --bin peekit-worker-build --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
+  SRC="$ROOT/src-tauri/target/release/peekit-worker-build${EXT}"
 else
-  cargo build --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
-  SRC="$ROOT/src-tauri/target/debug/peekit-worker${EXT}"
+  cargo build --bin peekit-worker-build --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
+  SRC="$ROOT/src-tauri/target/debug/peekit-worker-build${EXT}"
 fi
 
 if [[ ! -f "$SRC" ]]; then
