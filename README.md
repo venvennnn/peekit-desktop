@@ -24,9 +24,12 @@ This repository was built and run on Ubuntu 24.04.5 LTS x86_64. Windows and macO
 - **macOS:** Xcode Command Line Tools
 - **LGPL FFmpeg / FFprobe** placed in `src-tauri/binaries/` (do **not** bundle GPL builds)
 - **Bundled models** in `src-tauri/models/` (`bash scripts/download-models.sh`)
+- **Worker sidecar** (`bash scripts/prepare-sidecar.sh release`)
 
 ### Launch
 ```bash
+bash scripts/download-models.sh
+bash scripts/prepare-sidecar.sh debug
 npx @tauri-apps/cli dev
 ```
 

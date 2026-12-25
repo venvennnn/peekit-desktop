@@ -22,6 +22,7 @@ Resume from the first unchecked item.
 - Native Peekit window on this Ubuntu machine: welcome, Library folder switches, processing `deposit-sample.mp4`, search for “deposit”, and opening the player at 00:00 all ran against the real index.
 - Frontend `tsc`, Vitest (5 tests), and Vite production build passed.
 - Rust `cargo test --lib`: 11 tests passed.
+- GitHub Actions on `7f5eb34` failed before compile: Windows Git Bash had no `unzip`, and macOS `cargo test` required the `peekit-worker` sidecar. The follow-up build prepares those helpers and downloads the OCR models from working URLs.
 
 ## Still open
 - Motion is started (search docking, peek, card springs, player open path, welcome hop, unlock drag) and still needs a side-by-side pass against `design/peekit-app.html`.

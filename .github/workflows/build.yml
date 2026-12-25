@@ -58,6 +58,10 @@ jobs:
         shell: bash
         run: bash scripts/download-ffmpeg.sh ${{ matrix.platform }}
 
+      - name: Build worker sidecar
+        shell: bash
+        run: bash scripts/prepare-sidecar.sh release
+
       - name: Run Rust unit tests
         working-directory: src-tauri
         run: cargo test --lib

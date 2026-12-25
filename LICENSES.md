@@ -40,7 +40,7 @@ Every library, font, tool, and model chosen for Peekit allows use in a paid, clo
 | Whisper multilingual `small` (`ggml-small-q5_1.bin`) | MIT | Yes | Quantized multilingual speech model |
 | PP-OCRv4 mobile (Latin, Devanagari, Tamil experimental) | Apache-2.0 | Yes | On-screen text detection & recognition via ONNX Runtime |
 | ONNX Runtime | MIT | Yes | Cross-platform OCR inference runtime |
-| FFmpeg / FFprobe (**LGPL build only**) | LGPL-2.1+ | Yes (with dynamic linking / LGPL notice) | **Do not bundle GPL builds.** System encoders (`h264_mf` on Windows, `h264_videotoolbox` on macOS) are used for H.264 output. |
+| FFmpeg / FFprobe (**LGPL build only**) | LGPL-2.1+ | Yes (with LGPL notice and corresponding source) | **Do not bundle GPL builds.** Windows CI uses the BtbN win64 LGPL build. macOS CI uses the PattingHead static LGPL arm64 build (`ffmpeg-9.0.2-darwin-arm64-r2`). System encoders (`h264_mf` on Windows, `h264_videotoolbox` on macOS) are used for H.264 output. Corresponding source for the macOS helpers is published with that release. |
 
 ## Test Recordings
 

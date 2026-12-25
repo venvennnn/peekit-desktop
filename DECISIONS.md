@@ -33,6 +33,9 @@ This computer is **Ubuntu 24.04.5 LTS x86_64** (Linux 6.12), not Windows or macO
 16. **Suggested folders start switched off.** They are listed on Library so the user can turn them on. Peekit does not index Videos, Pictures, Downloads or Documents until that happens.
 17. **Linux folder suggestions.** This development machine had no XDG Videos/Pictures folders, so Linux suggestions also fall back to `~/Videos`, `~/Pictures`, `~/Downloads` and `~/Documents` when those directories exist.
 18. **Asset URLs.** The Tauri web view loads local thumbnails and videos from `http://asset.localhost`. The content security policy allows that origin, plus `https://asset.localhost` and `asset:`.
+19. **Sidecars.** Tauri will not compile unless `peekit-worker`, `ffmpeg` and `ffprobe` exist under `src-tauri/binaries/` with the target-triple suffix. CI builds the worker first, then downloads LGPL helpers. Git Bash on the Windows runner has no `unzip`, so the Windows helper script unpacks with Python when needed.
+20. **macOS FFmpeg.** The unsigned macOS build bundles the static LGPL arm64 helpers from `PattingHead/cutdone-ffmpeg` release `ffmpeg-9.0.2-darwin-arm64-r2`, checked by SHA-256. Intel Mac helpers are not produced in this workflow.
+21. **OCR downloads.** ModelScope paths used earlier returned 404. CI now fetches the same PP-OCR mobile files from the Hugging Face mirror `DjB314/RapidOCR` (`v3.9.2`). The Devanagari mobile export on that mirror is the public RapidOCR file; a previously downloaded local copy differed by a few kilobytes and is left in place on this machine because the download script skips files that already exist.
 
 ## 3. Libraries and models
 
