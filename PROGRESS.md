@@ -19,13 +19,13 @@ Resume from the first unchecked item.
 ## Verification
 - System under test: Ubuntu 24.04.5 LTS x86_64. Windows and macOS have not been run here.
 - Worker engines confirmed on generated fixtures: OCR read “Refundable deposit” and “Security deposit 90000”; Whisper returned a spoken line containing “Deposit” with word times; loudness bars were saved.
-- Native Peekit window on this Ubuntu machine: welcome, Library folder switches, processing `deposit-sample.mp4`, search for “deposit”, and opening the player at 00:00 all ran against the real index.
-- Frontend `tsc`, Vitest (5 tests), and Vite production build passed.
-- Rust `cargo test --lib`: 11 tests passed.
-- GitHub Actions on `7f5eb34` failed before compile: Windows Git Bash had no `unzip`, and macOS `cargo test` required the `peekit-worker` sidecar. The follow-up build prepares those helpers and downloads the OCR models from working URLs.
+- Native Peekit window on this Ubuntu machine: search for “deposit” returned real hits in `deposit-sample.mp4` and `deposit-two-moments.mp4`. Result cards showed the frame nearest the match. Opening the 00:04 match played from that second, the clock advanced, and Next match moved the picture to the later deposit frame. Library showed both videos ready.
+- Frontend `tsc`, Vitest (7 tests), and Vite production build passed.
+- Rust `cargo test --lib`: 13 tests passed.
+- GitHub Actions on `bde8a61` failed while building the worker: Tauri requires the `peekit-worker` sidecar to exist before that worker can compile. The sidecar script now places a placeholder, builds the worker, and replaces the placeholder. Windows and macOS runtime are still unconfirmed here.
 
 ## Still open
-- Motion is started (search docking, peek, card springs, player open path, welcome hop, unlock drag) and still needs a side-by-side pass against `design/peekit-app.html`.
+- Motion is started (search docking, peek, card springs, player open path, leap, skim wave, welcome hop, unlock drag) and still needs a full side-by-side pass against `design/peekit-app.html`.
 - Installers were not built on this Linux machine. GitHub Actions is set up for unsigned Windows and macOS builds.
 - Speed numbers were not measured.
 - MSIX packaging, Mac notarization, Dodo checkout URL, price, and the real app identifier remain owner steps.

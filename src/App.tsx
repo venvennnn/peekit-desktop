@@ -25,7 +25,8 @@ import type {
   SearchResponse,
   StorageInfo,
 } from './lib/types';
-import { anim, clamp, fmtMs, lerp, numRoll, Spring, SOFT } from './motion/spring';
+import { anim, calmMotion, clamp, fmtMs, lerp, numRoll, Spring, SOFT } from './motion/spring';
+import { growAt, leapHeight, leapPose, leapResponse, matchColor, rippleBoost, type Leap, type Ripple, type WaveMatch } from './motion/wave';
 import { bindCard, layoutWall, peekaboo } from './motion/wall';
 import { bindSeg, measureGeom, placeSearch, type SearchGeom } from './motion/place';
 import { openSpring, paintOpen, relRect, slotRect } from './motion/playerMotion';
@@ -258,7 +259,7 @@ function MainApp() {
       if (e.key === 'Escape') {
         if (quick) setQuick(false);
         else if (unlock) setUnlock(false);
-        else if (player) setPlayer(null);
+        else if (player) window.dispatchEvent(new Event('peekit-close'));
         else if (query) setQuery('');
         return;
       }
@@ -314,9 +315,13 @@ function MainApp() {
     }));
     const run = () => layoutWall(wall, items, !!term);
     run();
+    const frame = requestAnimationFrame(run);
     const ro = new ResizeObserver(run);
     if (appRef.current) ro.observe(appRef.current);
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
   }, [cards, term, results, view]);
 
   return (
@@ -481,8 +486,7 @@ function MainApp() {
           </div>
           {results && term ? (
             <div id="count" aria-live="polite">
-              {results.totalHits} {results.totalHits === 1 ? 'match' : 'matches'} in {results.totalFiles}{' '}
-              {results.totalFiles === 1 ? 'file' : 'files'}
+              <MatchCount hits={results.totalHits} files={results.totalFiles} />
             </div>
           ) : null}
         </div>
@@ -588,10 +592,12 @@ function ResultCard({
   const pic = useRef<HTMLButtonElement>(null);
   const art = useRef<HTMLElement>(null);
   const img = useRef<HTMLImageElement>(null);
+  const scrub = useRef<HTMLCanvasElement>(null);
   const frames = useRef<{ atMs: number; path: string }[] | null>(null);
+  const levels = useRef<number[] | null>(null);
   const [skim, setSkim] = useState<{ at: number; src: string | null } | null>(null);
   const src = resolveLocalFileSrc(card.thumbnailPath);
-  const times = hits?.length ? hits : [{ startMs: card.atMs, text: card.snippet, kind: card.kind }];
+  const times = (hits?.length ? hits : [{ startMs: card.atMs, text: card.snippet, kind: card.kind }]).filter((m) => m.kind !== 'file');
   useEffect(() => {
     if (art.current && pic.current) bindCard(card.mediaId, art.current, pic.current);
   });
@@ -613,16 +619,23 @@ function ResultCard({
           if (!frames.current) {
             const detail = await api.getMediaDetail(card.mediaId).catch(() => null);
             frames.current = detail?.previewFrames ?? [];
+            levels.current = detail?.audioLevels ?? [];
           }
           const nearest = (frames.current ?? []).reduce<{ atMs: number; path: string } | null>((best, f) => {
             if (!best) return f;
             return Math.abs(f.atMs - at) < Math.abs(best.atMs - at) ? f : best;
           }, null);
           setSkim({ at, src: resolveLocalFileSrc(nearest?.path ?? card.thumbnailPath) });
+          drawSkimWave(scrub.current, at, card.durationMs, levels.current ?? [], hits ?? []);
         }}
         onPointerLeave={() => setSkim(null)}
       >
         {src ? <img ref={img} src={skim?.src || src} alt="" draggable={false} /> : <span className="empty-note">Preparing picture</span>}
+        {card.durationMs ? (
+          <span className="scrub">
+            <canvas ref={scrub} />
+          </span>
+        ) : null}
         {card.durationMs ? <span className="dur">{fmtMs(card.durationMs)}</span> : null}
         {skim ? (
           <span className="head" style={{ transform: `translateX(${(skim.at / Math.max(1, card.durationMs)) * (pic.current?.clientWidth || 0)}px)`, opacity: 1 }}>
@@ -687,6 +700,20 @@ function LibraryView({
   const total = queue?.latestTotal ?? home?.latestTotal ?? 0;
   const shownTotal = Math.min(total || 0, licenceConfig.freeVideoLimit);
   const jobs = queue?.jobs ?? [];
+  const waiting = jobs.filter((j) => j.status !== 'DONE' && j.status !== 'SKIPPED').length;
+  const drain = useRef({ waiting: 0, ready: 0, armed: false });
+  useEffect(() => {
+    if (waiting > 0) {
+      if (!drain.current.armed) drain.current = { waiting, ready, armed: true };
+      else drain.current.waiting = waiting;
+      return;
+    }
+    if (drain.current.armed && drain.current.waiting > 0 && ready - drain.current.ready > 1) {
+      const box = host.current?.getBoundingClientRect();
+      if (box) burstReady(box.left + box.width / 2, box.top + box.height / 2);
+    }
+    drain.current = { waiting: 0, ready, armed: false };
+  }, [waiting, ready]);
 
   return (
     <div className="page">
@@ -694,9 +721,13 @@ function LibraryView({
         <div id="lblip" ref={host} />
         <div>
           <h1>
-            {shownTotal
-              ? `${ready} of your ${shownTotal} latest videos are ready`
-              : 'No videos yet'}
+            {shownTotal ? (
+              <>
+                <ReadyCount n={ready} /> of your {shownTotal} latest {shownTotal === 1 ? 'video is' : 'videos are'} ready
+              </>
+            ) : (
+              'No videos yet'
+            )}
           </h1>
           <p>
             {queue?.pauseReason === 'BATTERY'
@@ -710,13 +741,7 @@ function LibraryView({
                     : 'Choose a folder to begin.'}
           </p>
           {shownTotal ? (
-            <div id="pips" aria-hidden="true">
-              {Array.from({ length: shownTotal }, (_, i) => (
-                <i key={i} style={{ height: `${34 + ((i * 17) % 40)}%` }}>
-                  <b style={{ transform: `scaleY(${i < ready ? 1 : 0})` }} />
-                </i>
-              ))}
-            </div>
+            <LibraryPips total={shownTotal} ready={ready} />
           ) : null}
         </div>
         <button
@@ -788,9 +813,26 @@ function LibraryView({
         {folders.map((f) => (
           <label key={f.id}>
             {f.thumbnailPath && resolveLocalFileSrc(f.thumbnailPath) ? (
-              <img src={resolveLocalFileSrc(f.thumbnailPath)!} alt="" />
+              <span className="folder-thumb folder-pic" style={{ width: 72, minWidth: 72, height: 48, flex: 'none' }}>
+                <img
+                  src={resolveLocalFileSrc(f.thumbnailPath)!}
+                  alt=""
+                  width={72}
+                  height={48}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  onError={(e) => {
+                    const tile = e.currentTarget.parentElement;
+                    if (!tile) return;
+                    e.currentTarget.remove();
+                    tile.classList.remove('folder-pic');
+                    tile.innerHTML = '';
+                  }}
+                />
+              </span>
             ) : (
-              <span style={{ width: 72 }} />
+              <span className="folder-thumb" aria-hidden="true">
+                <Ico id="fold" />
+              </span>
             )}
             <span>
               <b>{f.name}</b>
@@ -1125,6 +1167,14 @@ function PlayerView({
   const [follow, setFollow] = useState(true);
   const [readyFrame, setReadyFrame] = useState(false);
   const fromRect = useRef({ x: 80, y: 200, w: 240, h: 135 });
+  const leap = useRef<Leap | null>(null);
+  const lean = useRef(0);
+  const grow = useRef(0);
+  const ripples = useRef<Ripple[]>([]);
+  const hold = useRef(false);
+  const head = useRef<Spring | null>(null);
+  const linesRef = useRef<HTMLDivElement>(null);
+  const scroll = useRef<Spring | null>(null);
 
   useEffect(() => {
     api.getMediaDetail(mediaId).then((d) => {
@@ -1159,6 +1209,10 @@ function PlayerView({
     };
     const spring = openSpring(paint);
     spring.to(1, { damp: 0.8, resp: 0.46 });
+    const Grow = new Spring(0, (v) => {
+      grow.current = v;
+    }, 1, 0.8);
+    Grow.to(1, { wait: 0.12 });
     const onResize = () => paint(openK.current);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -1167,25 +1221,69 @@ function PlayerView({
   useEffect(() => {
     const v = video.current;
     if (!v || !detail) return;
-    const on = () => setT(v.currentTime * 1000);
+    const on = () => {
+      if (hold.current || leap.current) return;
+      const ms = v.currentTime * 1000;
+      head.current?.set(ms);
+      setT(ms);
+    };
     v.addEventListener('timeupdate', on);
-    v.currentTime = startMs / 1000;
-    v.play().then(() => setPlaying(true)).catch(async () => {
-      try {
-        const proxy = await api.preparePlaybackProxy(mediaId);
-        const url = resolveLocalFileSrc(proxy);
-        if (url) {
-          v.src = url;
-          v.currentTime = startMs / 1000;
-          await v.play();
-          setPlaying(true);
-        }
-      } catch {
-        setPlaying(false);
+    const startPlayback = () => {
+      const begin = () => {
+        v.currentTime = startMs / 1000;
+        const playNow = () => {
+          v.play().then(() => setPlaying(true)).catch(async () => {
+            try {
+              const proxy = await api.preparePlaybackProxy(mediaId);
+              const url = resolveLocalFileSrc(proxy);
+              if (url) {
+                v.src = url;
+                v.currentTime = startMs / 1000;
+                await v.play();
+                setPlaying(true);
+              }
+            } catch {
+              setPlaying(false);
+            }
+          });
+        };
+        if (Math.abs(v.currentTime - startMs / 1000) < 0.05) playNow();
+        else v.addEventListener('seeked', playNow, { once: true });
+      };
+      if (v.readyState >= 1) begin();
+      else v.addEventListener('loadedmetadata', begin, { once: true });
+    };
+    startPlayback();
+    let clock = 0;
+    const followClock = () => {
+      if (!video.current || video.current.paused || hold.current || leap.current) {
+        clock = 0;
+        return;
       }
-    });
-    const onReady = () => setReadyFrame(true);
+      const ms = video.current.currentTime * 1000;
+      head.current?.set(ms);
+      setT(ms);
+      clock = requestAnimationFrame(followClock);
+    };
+    const onPlayClock = () => {
+      if (!clock) clock = requestAnimationFrame(followClock);
+    };
+    v.addEventListener('play', onPlayClock);
+    const onReady = () => {
+      if (Math.abs(v.currentTime - startMs / 1000) > 0.05) v.currentTime = startMs / 1000;
+      setReadyFrame(true);
+    };
+    if (v.readyState >= 2) onReady();
     v.addEventListener('loadeddata', onReady);
+    v.addEventListener('error', () => {
+      api.preparePlaybackProxy(mediaId).then((proxy) => {
+        const url = resolveLocalFileSrc(proxy);
+        if (!url || !video.current) return;
+        video.current.src = url;
+        video.current.currentTime = startMs / 1000;
+        video.current.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      }).catch(() => setPlaying(false));
+    });
     const play = () => {
       const el = video.current;
       if (!el) return;
@@ -1193,17 +1291,27 @@ function PlayerView({
       else el.pause();
     };
     const jumpEv = (e: Event) => jump((e as CustomEvent<number>).detail);
+    const closeEv = () => closePlayer();
     window.addEventListener('peekit-play', play);
     window.addEventListener('peekit-jump', jumpEv);
+    window.addEventListener('peekit-close', closeEv);
     return () => {
       v.removeEventListener('timeupdate', on);
       v.removeEventListener('loadeddata', onReady);
+      v.removeEventListener('play', onPlayClock);
+      if (clock) cancelAnimationFrame(clock);
       window.removeEventListener('peekit-play', play);
       window.removeEventListener('peekit-jump', jumpEv);
+      window.removeEventListener('peekit-close', closeEv);
     };
   }, [detail, startMs]);
 
   const src = detail ? resolveLocalFileSrc(detail.playbackUrl || detail.path) : null;
+  const still = detail?.previewFrames?.reduce<{ atMs: number; path: string } | null>((best, frame) => {
+    if (!best) return frame;
+    return Math.abs(frame.atMs - t) < Math.abs(best.atMs - t) ? frame : best;
+  }, null);
+  const stillSrc = resolveLocalFileSrc(still?.path ?? detail?.thumbnailPath ?? null);
   const lines = tab === 'spoken' ? detail?.speechSegments ?? [] : detail?.screenTexts ?? [];
   const current = [...lines].reverse().find((l) => l.startMs <= t + 50);
 
@@ -1231,15 +1339,23 @@ function PlayerView({
       });
     });
     spring.set(openK.current);
-    spring.to(0, { damp: 0.86, resp: 0.36, done: onClose });
+    spring.to(0, {
+      damp: 0.86,
+      resp: 0.36,
+      done: () => {
+        const card = document.querySelector(`[data-id="${mediaId}"]`) as HTMLElement | null;
+        if (card) anim(card, [{ transform: `${card.style.transform} scale(1.025,.97)` }, { transform: card.style.transform }], { duration: 380 });
+        onClose();
+      },
+    });
   };
 
   return (
     <>
       <div id="shade" ref={shade} style={{ opacity: 0 }} />
       <div id="frame" ref={frame}>
-        {detail?.thumbnailPath && resolveLocalFileSrc(detail.thumbnailPath) && !readyFrame ? (
-          <img src={resolveLocalFileSrc(detail.thumbnailPath)!} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        {stillSrc && !readyFrame ? (
+          <img src={stillSrc} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         ) : null}
         {detail?.type === 'image' ? (
           src ? <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : null
@@ -1247,7 +1363,7 @@ function PlayerView({
           <video
             ref={video}
             src={src}
-            style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#081335', opacity: readyFrame || !detail?.thumbnailPath ? 1 : 0 }}
+            style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#081335', opacity: readyFrame || !stillSrc ? 1 : 0 }}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
           />
@@ -1276,10 +1392,23 @@ function PlayerView({
         </div>
         <div id="slot" />
         <div id="ctl">
-          <WaveTrack levels={detail?.audioLevels ?? []} t={t} duration={detail?.durationMs ?? 0} onSeek={(ms) => {
-            if (video.current) video.current.currentTime = ms / 1000;
-            setT(ms);
-          }} />
+          <WaveTrack
+            levels={detail?.audioLevels ?? []}
+            t={t}
+            duration={detail?.durationMs ?? 0}
+            matches={[
+              ...(detail?.speechSegments ?? []).map((l) => ({ atMs: l.startMs, kind: 'spoken' })),
+              ...(detail?.screenTexts ?? []).map((l) => ({ atMs: l.startMs, kind: 'screen' })),
+            ]}
+            leapRef={leap}
+            leanRef={lean}
+            growRef={grow}
+            ripples={ripples.current}
+            onSeek={(ms, leapJump) => seek(ms, leapJump)}
+            onHold={(held) => {
+              hold.current = held;
+            }}
+          />
           <div id="keys">
             <div id="clock">
               {fmtMs(t)} <span>/ {fmtMs(detail?.durationMs ?? 0)}</span>
@@ -1357,9 +1486,15 @@ function PlayerView({
             id="lines"
             onWheel={() => setFollow(false)}
             ref={(el) => {
+              linesRef.current = el;
               if (!el || !follow) return;
               const now = el.querySelector('.now') as HTMLElement | null;
-              if (now) el.scrollTop = Math.max(0, now.offsetTop - el.clientHeight * 0.42);
+              if (!now) return;
+              const y = Math.max(0, now.offsetTop - el.clientHeight * 0.42);
+              if (!scroll.current) scroll.current = new Spring(el.scrollTop, (v) => {
+                if (linesRef.current) linesRef.current.scrollTop = v;
+              }, 1, 0.5);
+              scroll.current.to(y);
             }}
           >
             {detail?.type === 'image' ? <p>Text found in this image</p> : null}
@@ -1369,8 +1504,7 @@ function PlayerView({
                   key={l.id}
                   className={current?.id === l.id ? 'now' : ''}
                   onClick={() => {
-                    if (video.current) video.current.currentTime = l.startMs / 1000;
-                    setT(l.startMs);
+                    seek(l.startMs, true);
                     setFollow(true);
                   }}
                 >
@@ -1382,7 +1516,11 @@ function PlayerView({
                         className={`w${t >= w.startMs ? ' on' : ''}`}
                         dangerouslySetInnerHTML={{ __html: highlightHtml(w.text, term) }}
                       />
-                    ))}
+                    )).flatMap((node, i, all) => {
+                      const next = (l.words?.length ? l.words : l.text.split(/\s+/).map((w) => ({ text: w })))[i + 1];
+                      const glue = next && /^[.,!?;:]/.test(next.text);
+                      return glue || i === all.length - 1 ? [node] : [node, <span key={`sp-${i}`}> </span>];
+                    })}
                   </span>
                 </button>
               ))
@@ -1400,12 +1538,40 @@ function PlayerView({
     </>
   );
 
+  function seek(ms: number, leapJump = false) {
+    const duration = detail?.durationMs ?? 0;
+    const next = clamp(ms, 0, duration || ms);
+    const a = t;
+    const track = document.getElementById('track');
+    const far = duration ? (Math.abs(next - a) / duration) * (track?.clientWidth || 0) : 0;
+    if (video.current) video.current.currentTime = next / 1000;
+    if (!head.current) {
+      head.current = new Spring(a, (v) => setT(v), 1, 0.28);
+    }
+    if (leapJump && far > 14 && !calmMotion()) {
+      leap.current = { a, b: next, h: leapHeight(far), flip: far > 110 ? Math.sign(next - a) : 0 };
+      head.current.v = 0;
+      head.current.to(next, {
+        damp: 1,
+        resp: leapResponse(far),
+        done: () => {
+          leap.current = null;
+          lean.current = 0;
+          ripples.current.push({ t: next, p: 1.2, at: performance.now() });
+          setT(next);
+        },
+      });
+    } else {
+      leap.current = null;
+      head.current.to(next, { damp: 1, resp: 0.28 });
+    }
+  }
+
   function jump(dir: number) {
     const times = lines.map((l) => l.startMs).sort((a, b) => a - b);
     if (!times.length) return;
     const n = dir > 0 ? times.find((x) => x > t + 600) ?? times[0] : [...times].reverse().find((x) => x < t - 600) ?? times[times.length - 1];
-    if (video.current) video.current.currentTime = n / 1000;
-    setT(n);
+    seek(n, true);
   }
 }
 
@@ -1413,58 +1579,283 @@ function WaveTrack({
   levels,
   t,
   duration,
+  matches,
+  leapRef,
+  leanRef,
+  growRef,
+  ripples,
   onSeek,
+  onHold,
 }: {
   levels: number[];
   t: number;
   duration: number;
-  onSeek: (ms: number) => void;
+  matches: WaveMatch[];
+  leapRef: { current: Leap | null };
+  leanRef: { current: number };
+  growRef: { current: number };
+  ripples: Ripple[];
+  onSeek: (ms: number, leapJump?: boolean) => void;
+  onHold: (held: boolean) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const phd = useRef<HTMLDivElement>(null);
+  const pipHost = useRef<HTMLElement | null>(null);
+  const blip = useRef<BlipHandle | null>(null);
+  const drag = useRef<number | null>(null);
+  const lastX = useRef(0);
+
   useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const w = c.clientWidth;
-    const h = c.clientHeight;
-    const d = Math.min(2, devicePixelRatio || 1);
-    c.width = Math.round(w * d);
-    c.height = Math.round(h * d);
-    const g = c.getContext('2d');
-    if (!g) return;
-    g.setTransform(d, 0, 0, d, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const n = Math.max(1, Math.floor(w / 7));
-    const px = duration ? (t / duration) * w : 0;
-    if (!levels.length) {
-      g.strokeStyle = '#4A5C9F';
-      g.beginPath();
-      g.moveTo(0, h / 2);
-      g.lineTo(w, h / 2);
-      g.stroke();
-    } else {
-      for (let j = 0; j < n; j++) {
-        const x = ((j + 0.5) * w) / n;
-        const lv = levels[Math.floor((j / n) * levels.length)] ?? 0.2;
-        g.fillStyle = x <= px ? '#fff' : '#4A5C9F';
-        const bh = Math.max(5, lv * h);
-        g.fillRect(x - 1.75, h / 2 - bh / 2, 3.5, bh);
+    if (pipHost.current && !blip.current) blip.current = mountBlip(pipHost.current);
+  }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      const c = canvas.current;
+      if (!c) return;
+      const w = c.clientWidth;
+      const h = c.clientHeight;
+      const d = Math.min(2, devicePixelRatio || 1);
+      c.width = Math.round(w * d);
+      c.height = Math.round(h * d);
+      const g = c.getContext('2d');
+      if (!g) return;
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const n = Math.max(1, Math.floor(w / 7));
+      const px = duration ? (t / duration) * w : 0;
+      const now = performance.now();
+      const liveRipples = ripples.filter((r) => now - r.at < 1500);
+      ripples.splice(0, ripples.length, ...liveRipples);
+      if (!levels.length) {
+        g.strokeStyle = '#4A5C9F';
+        g.beginPath();
+        g.moveTo(0, h / 2);
+        g.lineTo(w, h / 2);
+        g.stroke();
+      } else {
+        const peak = Math.max(0.0001, ...levels);
+        for (let j = 0; j < n; j++) {
+          const x = ((j + 0.5) * w) / n;
+          if (matches.some((m) => Math.abs((duration ? (m.atMs / duration) * w : 0) - x) < 6)) continue;
+          const lv = (levels[Math.floor((j / n) * levels.length)] ?? 0) / peak;
+          const near = Math.exp(-(((x - px) / 34) ** 2));
+          const up = growAt(growRef.current, x, px, w);
+          const wave = rippleBoost(ripples, x, duration, w, now);
+          const bh = Math.max(5, Math.min(1, lv * 0.62 + near * 0.3 + wave * 0.5) * h * up);
+          g.fillStyle = x <= px ? '#fff' : '#4A5C9F';
+          g.fillRect(x - 1.75, h / 2 - bh / 2, 3.5, bh);
+        }
       }
-    }
-    g.fillStyle = '#FFD23F';
-    g.fillRect(clamp(px, 2, w - 2) - 2, 0, 4, h);
-  }, [levels, t, duration]);
+      for (const m of matches) {
+        const x = clamp(duration ? (m.atMs / duration) * w : 0, 4, w - 4);
+        const up = growAt(growRef.current, x, px, w);
+        const wave = rippleBoost(ripples, x, duration, w, now);
+        const bh = Math.max(7, h * 0.94 * up);
+        g.fillStyle = matchColor(m.kind);
+        g.fillRect(x - (3.5 + wave * 1.5), h / 2 - bh / 2, 7 + wave * 3, bh);
+      }
+      if (phd.current) phd.current.style.transform = `translateX(${clamp(px, 2, w - 2)}px)`;
+      if (pipHost.current) {
+        const pose = leapPose(leapRef.current, t, leanRef.current);
+        pipHost.current.style.transformOrigin = leapRef.current ? '50% 48%' : '50% 100%';
+        pipHost.current.style.transform = `translateY(${pose.y}px) rotate(${pose.r}deg)`;
+      }
+      if (liveRipples.length || leapRef.current || growRef.current < 0.999) frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [levels, t, duration, matches, leapRef, leanRef, growRef, ripples]);
+
+  const at = (e: { clientX: number }, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const k = clamp((e.clientX - r.left) / r.width, 0, 1);
+    let ms = k * duration;
+    const hit = matches.find((m) => Math.abs((duration ? m.atMs / duration : 0) - k) * r.width < 8);
+    if (hit) ms = hit.atMs;
+    return ms;
+  };
+
   return (
     <div
       id="track"
       role="slider"
       tabIndex={0}
       aria-label="Position in the video"
+      aria-valuemin={0}
+      aria-valuemax={duration}
+      aria-valuenow={Math.round(t)}
+      aria-valuetext={fmtMs(t)}
       onPointerDown={(e) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        onSeek(clamp((e.clientX - r.left) / r.width, 0, 1) * duration);
+        drag.current = e.pointerId;
+        lastX.current = e.clientX;
+        onHold(true);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        blip.current?.mood('look');
+        onSeek(at(e, e.currentTarget));
+      }}
+      onPointerMove={(e) => {
+        if (drag.current !== e.pointerId) return;
+        const ms = at(e, e.currentTarget);
+        if (matches.some((m) => m.atMs === ms) && ms !== t) {
+          ripples.push({ t: ms, p: 0.8, at: performance.now() });
+          blip.current?.nod();
+        }
+        leanRef.current = clamp((lastX.current - e.clientX) * 2, -22, 22);
+        lastX.current = e.clientX;
+        onSeek(ms);
+      }}
+      onPointerUp={(e) => {
+        if (drag.current !== e.pointerId) return;
+        drag.current = null;
+        onHold(false);
+        leanRef.current = 0;
+        blip.current?.mood('idle').ahead();
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        onHold(false);
+        leanRef.current = 0;
+      }}
+      onKeyDown={(e) => {
+        const step = e.key === 'ArrowRight' ? 5000 : e.key === 'ArrowLeft' ? -5000 : 0;
+        if (!step) return;
+        e.preventDefault();
+        onSeek(t + step);
       }}
     >
       <canvas ref={canvas} />
+      <div id="phd" ref={phd}>
+        <i id="pip" ref={pipHost} />
+      </div>
+    </div>
+  );
+}
+
+function MatchCount({ hits, files }: { hits: number; files: number }) {
+  const hitRef = useRef<HTMLSpanElement>(null);
+  const fileRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (hitRef.current) numRoll(hitRef.current, hits);
+    if (fileRef.current) numRoll(fileRef.current, files);
+  }, [hits, files]);
+  return (
+    <>
+      <span className="n" ref={hitRef}>
+        {hits}
+      </span>{' '}
+      {hits === 1 ? 'match' : 'matches'} in{' '}
+      <span className="n" ref={fileRef}>
+        {files}
+      </span>{' '}
+      {files === 1 ? 'file' : 'files'}
+    </>
+  );
+}
+
+function drawSkimWave(
+  canvas: HTMLCanvasElement | null,
+  at: number,
+  durationMs: number,
+  levels: number[],
+  hits: { startMs: number; kind: string }[],
+) {
+  if (!canvas) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
+  const d = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(w * d);
+  canvas.height = Math.round(h * d);
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const x = durationMs ? (at / durationMs) * w : 0;
+  if (!levels.length) {
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    g.fillRect(0, h / 2 - 1, w, 2);
+  } else {
+    const peak = Math.max(...levels, 0.001);
+    const n = Math.max(1, Math.floor(w / 6));
+    for (let j = 0; j < n; j++) {
+      const bx = (j + 0.5) * (w / n);
+      const lv = levels[Math.min(levels.length - 1, Math.floor((j / n) * levels.length))] / peak;
+      const near = Math.exp(-(((bx - x) / 30) ** 2));
+      const bh = Math.min(1, lv * 0.55 + near * 0.45) * h;
+      g.fillStyle = bx < x ? '#fff' : 'rgba(255,255,255,.55)';
+      g.fillRect(bx - 1.75, h / 2 - bh / 2, 3.5, bh);
+    }
+  }
+  for (const m of hits) {
+    const mx = clamp((m.startMs / Math.max(1, durationMs)) * w, 4, w - 4);
+    g.fillStyle = matchColor(m.kind);
+    g.fillRect(mx - 2.5, h * 0.04, 5, h * 0.92);
+  }
+}
+
+function burstReady(x: number, y: number) {
+  if (calmMotion()) return;
+  const app = document.getElementById('app');
+  if (!app) return;
+  const colors = ['#1F4BFF', '#FFD23F', '#FF7A59', '#8FE0C0'];
+  for (let i = 0; i < 34; i++) {
+    const b = document.createElement('i');
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+    const v = 180 + Math.random() * 300;
+    const h = 12 + Math.random() * 30;
+    const r = Math.random() * 720 - 360;
+    const frames: Keyframe[] = [];
+    b.className = 'bit';
+    b.style.cssText = `left:${x}px;top:${y}px;height:${h}px;background:${colors[i % 4]}`;
+    app.append(b);
+    for (let s = 0; s <= 12; s++) {
+      const t = (s / 12) * 1.5;
+      frames.push({
+        transform: `translate(${Math.cos(a) * v * t}px,${Math.sin(a) * v * t + 420 * t * t}px) rotate(${r * t}deg)`,
+        opacity: s > 9 ? (12 - s) / 3 : 1,
+      });
+    }
+    const played = b.animate(frames, { duration: 1500, fill: 'forwards' });
+    played.onfinish = () => b.remove();
+  }
+}
+
+function ReadyCount({ n }: { n: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (ref.current) numRoll(ref.current, n);
+  }, [n]);
+  return (
+    <span className="n" ref={ref}>
+      {n}
+    </span>
+  );
+}
+
+function LibraryPips({ total, ready }: { total: number; ready: number }) {
+  const prev = useRef(ready);
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bars = host.current?.querySelectorAll('b');
+    if (!bars) return;
+    bars.forEach((b, i) => {
+      const el = b as HTMLElement;
+      el.style.transform = `scaleY(${i < ready ? 1 : 0})`;
+      if (i === ready - 1 && ready > prev.current) {
+        anim(el, [{ transform: 'scaleY(0.2)' }, { transform: 'scaleY(1.18)' }, { transform: 'scaleY(1)' }], { duration: 420 });
+      }
+    });
+    prev.current = ready;
+  }, [ready, total]);
+  return (
+    <div id="pips" aria-hidden="true" ref={host}>
+      {Array.from({ length: total }, (_, i) => (
+        <i key={i} style={{ height: `${34 + ((i * 17) % 40)}%` }}>
+          <b style={{ transform: `scaleY(${i < ready ? 1 : 0})` }} />
+        </i>
+      ))}
     </div>
   );
 }
@@ -1763,10 +2154,6 @@ function SpeedCheck({ onClose }: { onClose: () => void }) {
   );
 }
 
-// Keep motion helpers referenced so the foundation step type-checks them.
-void anim;
 void lerp;
-void numRoll;
-void Spring;
 void SOFT;
 void isTauriRuntime;

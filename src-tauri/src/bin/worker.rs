@@ -123,6 +123,10 @@ fn process_image(
         );
     }
     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        let _ = conn.execute(
+            "DELETE FROM search_fts WHERE media_id = ?1 AND kind = 'file'",
+            rusqlite::params![media_id],
+        );
         index_fts(conn, media_id, media_id, "file", 0, 0, name);
     }
     Ok(0)
@@ -178,7 +182,17 @@ fn process_video(
             let overlap_samples = 16_000usize;
             let mut prev_text = String::new();
             let mut carry: Vec<f32> = Vec::new();
-            if resume_from_ms > 0 {
+            if resume_from_ms <= 0 {
+                let _ = conn.execute(
+                    "DELETE FROM speech_words WHERE segment_id IN (SELECT id FROM speech_segments WHERE media_id = ?1)",
+                    rusqlite::params![media_id],
+                );
+                let _ = conn.execute("DELETE FROM speech_segments WHERE media_id = ?1", rusqlite::params![media_id]);
+                let _ = conn.execute(
+                    "DELETE FROM search_fts WHERE media_id = ?1 AND kind = 'spoken'",
+                    rusqlite::params![media_id],
+                );
+            } else {
                 let _ = conn.execute(
                     "DELETE FROM speech_words WHERE segment_id IN (SELECT id FROM speech_segments WHERE media_id = ?1 AND start_ms >= ?2)",
                     rusqlite::params![media_id, resume_from_ms],
@@ -267,6 +281,14 @@ fn process_video(
     #[cfg(feature = "ocr")]
     {
         let engine = peekit_lib::engines::text::PpOcrEngine::load(models_dir, tamil)?;
+        if resume_from_ms <= 0 {
+            let _ = conn.execute("DELETE FROM screen_text WHERE media_id = ?1", rusqlite::params![media_id]);
+            let _ = conn.execute(
+                "DELETE FROM search_fts WHERE media_id = ?1 AND kind = 'screen'",
+                rusqlite::params![media_id],
+            );
+            let _ = conn.execute("DELETE FROM preview_frames WHERE media_id = ?1", rusqlite::params![media_id]);
+        }
         let mut last_hash: Option<u64> = None;
         let mut open: Option<(String, i64, String)> = None; // text, start, id
         let step = 1000i64;
@@ -349,8 +371,12 @@ fn process_video(
         let _ = tamil;
     }
 
-    // Index the filename too
+    // Index the filename once, replacing any earlier copy.
     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        let _ = conn.execute(
+            "DELETE FROM search_fts WHERE media_id = ?1 AND kind = 'file'",
+            rusqlite::params![media_id],
+        );
         index_fts(conn, media_id, media_id, "file", 0, 0, name);
     }
 

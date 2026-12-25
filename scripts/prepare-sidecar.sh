@@ -16,6 +16,15 @@ mkdir -p "$DIR"
 # including peekit-worker. Helpers must be in place first.
 # Linux is a development host only. Copy the system helpers so local cargo/tauri
 # builds can see the sidecar names. Release installers must use the LGPL downloads.
+WORKER="$DIR/peekit-worker-${TRIPLE}${EXT}"
+# The worker is itself an externalBin. Tauri's build script refuses to compile
+# peekit-worker until that sidecar path already exists, so put a placeholder
+# there and replace it with the real binary after the build.
+if [[ ! -f "$WORKER" ]]; then
+  printf 'placeholder\n' > "$WORKER"
+  chmod +x "$WORKER" || true
+fi
+
 if [[ ! -f "$DIR/ffmpeg-${TRIPLE}${EXT}" || ! -f "$DIR/ffprobe-${TRIPLE}${EXT}" ]]; then
   if [[ "$TRIPLE" == *linux* ]]; then
     FF="$(command -v ffmpeg || true)"
@@ -35,11 +44,16 @@ if [[ ! -f "$DIR/ffmpeg-${TRIPLE}${EXT}" || ! -f "$DIR/ffprobe-${TRIPLE}${EXT}" 
   fi
 fi
 
+FEATURE_ARGS=()
+if [[ -n "${CARGO_FEATURES:-}" ]]; then
+  FEATURE_ARGS=(--features "$CARGO_FEATURES")
+fi
+
 if [[ "$PROFILE" == "release" ]]; then
-  cargo build --release --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml"
+  cargo build --release --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
   SRC="$ROOT/src-tauri/target/release/peekit-worker${EXT}"
 else
-  cargo build --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml"
+  cargo build --bin peekit-worker --manifest-path "$ROOT/src-tauri/Cargo.toml" "${FEATURE_ARGS[@]}"
   SRC="$ROOT/src-tauri/target/debug/peekit-worker${EXT}"
 fi
 
@@ -47,8 +61,8 @@ if [[ ! -f "$SRC" ]]; then
   echo "Worker binary missing: $SRC" >&2
   exit 1
 fi
-cp "$SRC" "$DIR/peekit-worker-${TRIPLE}${EXT}"
-chmod +x "$DIR/peekit-worker-${TRIPLE}${EXT}" || true
+cp "$SRC" "$WORKER"
+chmod +x "$WORKER" || true
 
 echo "Sidecars ready for $TRIPLE"
 ls -lh "$DIR"

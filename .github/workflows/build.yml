@@ -29,9 +29,11 @@ jobs:
           - platform: windows
             os: windows-latest
             bundles: nsis,msi
+            cargo_features: ""
           - platform: macos
             os: macos-latest
             bundles: dmg
+            cargo_features: whisper-metal
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +62,8 @@ jobs:
 
       - name: Build worker sidecar
         shell: bash
+        env:
+          CARGO_FEATURES: ${{ matrix.cargo_features }}
         run: bash scripts/prepare-sidecar.sh release
 
       - name: Run Rust unit tests
@@ -75,7 +79,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx @tauri-apps/cli build --bundles ${{ matrix.bundles }}
+        run: npx @tauri-apps/cli build --bundles ${{ matrix.bundles }} ${{ matrix.cargo_features && format('-- --features {0}', matrix.cargo_features) || '' }}
 
       - name: Upload installers
         uses: actions/upload-artifact@v4

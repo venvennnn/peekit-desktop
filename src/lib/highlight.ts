@@ -1,13 +1,21 @@
+const swiped = new Set<string>();
+let swipeQuery = '';
+
 export function highlightHtml(text: string, query: string): string {
   const q = query.trim().replace(/^"|"$/g, '');
   if (!q) return escapeHtml(text);
+  if (q !== swipeQuery && !q.startsWith(swipeQuery) && !swipeQuery.startsWith(q)) swiped.clear();
+  swipeQuery = q;
   const lower = text.toLowerCase();
   const needle = q.toLowerCase();
   const i = lower.indexOf(needle);
   if (i < 0) return escapeHtml(text);
+  const key = `${text}|${i}`;
+  const again = swiped.has(key);
+  swiped.add(key);
   return (
     escapeHtml(text.slice(0, i)) +
-    '<mark>' +
+    `<mark${again ? ' class="still"' : ''}>` +
     escapeHtml(text.slice(i, i + q.length)) +
     '</mark>' +
     escapeHtml(text.slice(i + q.length))

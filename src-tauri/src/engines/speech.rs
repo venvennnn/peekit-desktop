@@ -100,6 +100,59 @@ pub fn is_silent(samples: &[f32]) -> bool {
     chunk_rms(samples) < 0.008
 }
 
+/// Move a word onto the nearest spoken audio when Whisper places it in silence.
+pub fn snap_words_to_speech(segment: &mut SpeechResultSegment, samples: &[f32], offset_ms: i64) {
+    if samples.is_empty() || segment.words.is_empty() {
+        return;
+    }
+    let win = 320; // 20 ms at 16 kHz
+    let mut energies = Vec::new();
+    let mut i = 0;
+    while i < samples.len() {
+        let end = (i + win).min(samples.len());
+        energies.push(chunk_rms(&samples[i..end]));
+        i = end;
+    }
+    let peak = energies.iter().copied().fold(0.0_f32, f32::max);
+    let gate = (peak * 0.18).max(0.008);
+    let spoken = |ms: i64| {
+        let local = ((ms - offset_ms).max(0) as usize) * 16;
+        let idx = (local / win).min(energies.len().saturating_sub(1));
+        energies.get(idx).copied().unwrap_or(0.0) >= gate
+    };
+    let onset_after = |ms: i64| {
+        let start = ((ms - offset_ms).max(0) as usize) * 16;
+        let limit = (start + 16_000 * 3).min(samples.len());
+        let mut at = start;
+        while at < limit {
+            let end = (at + win).min(samples.len());
+            if chunk_rms(&samples[at..end]) >= gate {
+                return Some(offset_ms + (at as i64) * 1000 / 16_000);
+            }
+            at = end;
+        }
+        None
+    };
+    for word in &mut segment.words {
+        if word.text.chars().all(|c| !c.is_alphanumeric()) {
+            continue;
+        }
+        if !spoken(word.start_ms) {
+            if let Some(onset) = onset_after(word.start_ms) {
+                let shift = onset - word.start_ms;
+                word.start_ms = onset;
+                word.end_ms = (word.end_ms + shift).max(word.start_ms + 40);
+            }
+        }
+    }
+    if let Some(first) = segment.words.iter().find(|w| w.text.chars().any(|c| c.is_alphanumeric())) {
+        segment.start_ms = first.start_ms;
+    }
+    if let Some(last) = segment.words.iter().rev().find(|w| w.text.chars().any(|c| c.is_alphanumeric())) {
+        segment.end_ms = last.end_ms.max(segment.start_ms);
+    }
+}
+
 /// Compact loudness bars for the sound wave, from real PCM.
 pub fn loudness_bars(samples: &[f32], bars: usize) -> Vec<f32> {
     if samples.is_empty() || bars == 0 {
@@ -134,14 +187,22 @@ impl WhisperEngine {
         if !model_path.exists() {
             return Err(format!("Speech model missing: {}", model_path.display()));
         }
+        let path = model_path.to_str().ok_or("model path is not utf-8")?;
+        let want_gpu = cfg!(feature = "whisper-metal") || cfg!(feature = "whisper-vulkan");
         let mut params = whisper_rs::WhisperContextParameters::default();
-        let used_gpu = cfg!(feature = "whisper-metal") || cfg!(feature = "whisper-vulkan");
-        params.use_gpu(used_gpu);
-        let ctx = whisper_rs::WhisperContext::new_with_params(
-            model_path.to_str().ok_or("model path is not utf-8")?,
-            params,
-        )
-        .map_err(|e| format!("Could not load Whisper: {e}"))?;
+        params.use_gpu(want_gpu);
+        let (ctx, used_gpu) = match whisper_rs::WhisperContext::new_with_params(path, params) {
+            Ok(ctx) => (ctx, want_gpu),
+            Err(gpu_err) if want_gpu => {
+                let mut cpu = whisper_rs::WhisperContextParameters::default();
+                cpu.use_gpu(false);
+                let ctx = whisper_rs::WhisperContext::new_with_params(path, cpu).map_err(|cpu_err| {
+                    format!("Could not load Whisper on the graphics card ({gpu_err}) or the processor ({cpu_err})")
+                })?;
+                (ctx, false)
+            }
+            Err(e) => return Err(format!("Could not load Whisper: {e}")),
+        };
         Ok(Self {
             ctx,
             model_name: model_path
@@ -191,8 +252,9 @@ impl SpeechEngine for WhisperEngine {
             Some("en") => params.set_language(Some("en")),
             Some("hi") => params.set_language(Some("hi")),
             _ => {
+                // "auto" lets Whisper detect the language and keep transcribing.
+                // detect_language(true) stops after detection and returns no words.
                 params.set_language(Some("auto"));
-                params.set_detect_language(true);
             }
         }
         if let Some(vad) = &self.vad_path {
@@ -233,14 +295,16 @@ impl SpeechEngine for WhisperEngine {
                     });
                 }
             }
-            out.push(SpeechResultSegment {
+            let mut segment = SpeechResultSegment {
                 start_ms,
                 end_ms,
                 text,
                 language: lang.clone(),
                 no_speech_prob: 0.0,
                 words,
-            });
+            };
+            snap_words_to_speech(&mut segment, samples_16khz_mono, offset_ms);
+            out.push(segment);
         }
         Ok(filter_hallucinations(out))
     }
@@ -267,5 +331,28 @@ mod tests {
         assert!(kept.is_empty());
         assert!(is_silent(&[0.0; 1600]));
         assert!(!loudness_bars(&[0.2; 1600], 8).is_empty());
+    }
+
+    #[test]
+    fn snaps_a_silent_word_onto_the_next_spoken_audio() {
+        let mut samples = vec![0.0; 16_000];
+        for s in samples.iter_mut().skip(8_000) {
+            *s = 0.2;
+        }
+        let mut seg = SpeechResultSegment {
+            start_ms: 100,
+            end_ms: 400,
+            text: "deposit".into(),
+            language: Some("en".into()),
+            no_speech_prob: 0.0,
+            words: vec![SpeechWord {
+                start_ms: 100,
+                end_ms: 400,
+                text: "deposit".into(),
+            }],
+        };
+        snap_words_to_speech(&mut seg, &samples, 0);
+        assert!(seg.words[0].start_ms >= 450 && seg.words[0].start_ms <= 560);
+        assert_eq!(seg.start_ms, seg.words[0].start_ms);
     }
 }
