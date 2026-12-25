@@ -1,6 +1,8 @@
-# Momentiko
+# Peekit
 
 Search inside your videos, screen recordings, and images — completely offline on **Windows** and **macOS**.
+
+App identifier: `com.example.peekit` (replace this before shipping).
 
 ## Run the frontend locally
 ```bash
@@ -10,15 +12,18 @@ npm run build    # Type-check + production bundle
 npm test         # Vitest unit tests
 ```
 
+## What was confirmed
+This repository was built and run on Ubuntu 24.04.5 LTS x86_64. Windows and macOS runtime behaviour has not been confirmed here.
+
 ## Run the full desktop app (Tauri 2)
 
 ### Prerequisites
 - **Node.js** 20+
-- **Rust** (`rustup`)
-- **Windows:** Visual Studio Build Tools with C++ workload (for native crates and MSVC linking)
-- **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+- **Rust** 1.92 or later
+- **Windows:** Visual Studio Build Tools with C++ workload
+- **macOS:** Xcode Command Line Tools
 - **LGPL FFmpeg / FFprobe** placed in `src-tauri/binaries/` (do **not** bundle GPL builds)
-- **Bundled models** placed in `src-tauri/models/` (`ggml-base-q5_1.bin`, `ggml-small-q5_1.bin`, PP-OCRv4 ONNX files)
+- **Bundled models** in `src-tauri/models/` (`bash scripts/download-models.sh`)
 
 ### Launch
 ```bash
@@ -27,7 +32,7 @@ npx @tauri-apps/cli dev
 
 ### Build installers
 ```bash
-# Windows (NSIS/MSI)
+# Windows (NSIS/MSI). MSIX for the Microsoft Store is produced from the same tree after signing setup.
 npx @tauri-apps/cli build --bundles nsis,msi
 
 # macOS (DMG)

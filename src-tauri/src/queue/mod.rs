@@ -140,5 +140,7 @@ pub fn load_queue_summary(
         eta_seconds: None, // Only show ETA once real throughput has been measured (Section 8)
         worker_status: worker_status.to_string(),
         jobs,
+        ready_latest: done_videos.min(FREE_VIDEO_LIMIT),
+        latest_total: total_active_videos.min(FREE_VIDEO_LIMIT).max(done_videos.min(FREE_VIDEO_LIMIT)),
     })
 }

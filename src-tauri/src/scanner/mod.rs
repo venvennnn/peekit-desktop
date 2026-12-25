@@ -78,7 +78,19 @@ pub fn suggested_folders() -> Vec<SuggestedFolder> {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (home, videos, pictures, downloads, documents);
+        // Linux is only a development host. Suggest the same kinds of folders when they exist.
+        let home_path = home.clone();
+        let push_existing = |out: &mut Vec<SuggestedFolder>, name: &str, preferred: Option<PathBuf>, fallback: Option<PathBuf>| {
+            if let Some(p) = preferred.filter(|p| p.exists()) {
+                out.push(SuggestedFolder { name: name.into(), path: p });
+            } else if let Some(p) = fallback.filter(|p| p.exists()) {
+                out.push(SuggestedFolder { name: name.into(), path: p });
+            }
+        };
+        push_existing(&mut out, "Videos", videos.clone(), home_path.as_ref().map(|h| h.join("Videos")));
+        push_existing(&mut out, "Pictures", pictures.clone(), home_path.as_ref().map(|h| h.join("Pictures")));
+        push_existing(&mut out, "Downloads", downloads.clone(), home_path.as_ref().map(|h| h.join("Downloads")));
+        push_existing(&mut out, "Documents", documents.clone(), home_path.as_ref().map(|h| h.join("Documents")));
     }
 
     out.into_iter().filter(|f| f.path.exists()).collect()
@@ -183,5 +195,45 @@ pub fn scan_folder(root: &Path, excluded: &[String], shell: &dyn SystemShell) ->
     ScanResult {
         files,
         cloud_skipped,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::shell::NativeSystemShell;
+    use std::fs;
+
+    #[test]
+    fn scans_paths_with_spaces_emoji_hindi_and_tamil() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = [
+            "clip with spaces.mp4",
+            "emoji 🎬.mp4",
+            "किराया.mp4",
+            "வாடகை.png",
+        ];
+        for name in names {
+            fs::write(dir.path().join(name), b"sample-bytes-for-fingerprint").unwrap();
+        }
+        let scan = scan_folder(dir.path(), &[], &NativeSystemShell);
+        assert_eq!(scan.files.len(), 4);
+        for (path, _) in &scan.files {
+            let fp = quick_fingerprint(path).unwrap();
+            assert!(!fp.is_empty());
+        }
+    }
+
+    #[test]
+    fn skips_hidden_folders_and_keeps_fingerprint_stable() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(".secret")).unwrap();
+        fs::write(dir.path().join(".secret").join("hidden.mp4"), b"nope").unwrap();
+        fs::write(dir.path().join("visible.mp4"), b"hello-fingerprint").unwrap();
+        let scan = scan_folder(dir.path(), &[], &NativeSystemShell);
+        assert_eq!(scan.files.len(), 1);
+        let a = quick_fingerprint(&dir.path().join("visible.mp4")).unwrap();
+        let b = quick_fingerprint(&dir.path().join("visible.mp4")).unwrap();
+        assert_eq!(a, b);
     }
 }

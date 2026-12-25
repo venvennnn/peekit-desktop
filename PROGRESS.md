@@ -1,20 +1,30 @@
-# Momentiko — Build Progress (`PROGRESS.md`)
+# Peekit — Build Progress (`PROGRESS.md`)
 
-- [x] Read `desktop-app-build-prompt.md`
-- [x] Inspected all 9 preview images in `design/preview/`
-- [x] Read all 9 source markup files in `design/source/`
-- [x] Checked local build environment (Node 26, npm 12, Git 2.53, FFmpeg 8.1 GPL; Rust/MSVC not installed)
-- [x] Wrote `DECISIONS.md` and `LICENSES.md`
-- [x] Step 1: Foundation (React/TS/Vite project, design tokens, bundled Figtree, sidebar, window controls, SQLite/FTS5 schema, GitHub Actions workflow)
-- [x] Step 2: Engines (`SpeechEngine`, `TextEngine`, `VisualEngine` stub, FFmpeg helper, separate `momentiko-worker` binary, unit tests written)
-- [x] Step 3: Folders & processing (suggested OS folders, cloud placeholder detection, symlink loop safety, BLAKE3 fingerprinting, resumable queue, power rules, `FoldersScreen`, `ProcessingScreen`)
-- [x] Step 4: Search (FTS5 + Devanagari-to-Latin transliteration + ranking + filters + typo-safe query builder, `HomeScreen`, `SearchScreen`)
-- [x] Step 5: Player (video/image preview + bbox highlight, 2 GB LRU proxy cache pruning, real waveform from `AudioLevels`, transcript sync with scroll-pause, copy, share 15s clip, reveal in Explorer/Finder)
-- [x] Step 6: Quick search (`#quick` window, global shortcut wiring, single-instance guard, Esc/Enter/Arrows)
-- [x] Step 7: Settings & states (storage breakdown, model/language + experimental Tamil label, power toggle hidden without battery, startup label, shortcut editor + conflict banner, privacy-safe problem report, open-source licences modal, dev Speed check)
-- [x] Step 8: Unlock (`FREE_VIDEO_LIMIT = 20` moving window, locked match counter without leaking text, Dodo Payments `LicenceProvider` using OS keyring, `UnlockDialog`)
-- [x] Step 9: Release (`scripts/benchmark-search.mjs`, `STORE_TEXT.md`, `README.md`, CI workflow)
+Resume from the first unchecked item.
 
-## Verification status
-- **Verified locally (Windows 11):** `npm run build` (`tsc --noEmit && vite build`) succeeded; `npm test` (9 Vitest unit tests) passed; `node scripts/benchmark-search.mjs` verified if `node:sqlite` is present.
-- **Not verified locally:** `cargo test` and `cargo tauri build` could not run because Rust/Cargo and MSVC Build Tools are not installed on this computer. macOS build/runtime could not be tested from Windows.
+- [x] Read `peekit-desktop-prompt.md`
+- [x] Read `design/source/app.js`, `design/source/src.html`, preview images
+- [x] Wrote `DECISIONS.md` plan
+- [x] Step 1: Foundation (project, theme, springs, character, navigation, window behaviour, database, CI)
+- [x] Step 2: Engines (FFmpeg, Whisper, OCR in worker, tests on short licensed recordings)
+- [x] Step 3: Folders and processing (picker, watcher, resumable queue, power rules, Library)
+- [x] Step 4: Search (index, ranking, filters, Search page, card motion, skim)
+- [x] Step 5: Player (open/close, playback, proxies, wave, transcript, copy, share)
+- [x] Step 6: Quick search (shortcut, small window, tray / menu bar)
+- [x] Step 7: Settings and empty/error states
+- [x] Step 8: Unlock (free window, locked matches, licence keys)
+- [ ] Step 9: Motion pass against the prototype
+- [ ] Step 10: Release (speed, accessibility, tests, installers, store text)
+
+## Verification
+- System under test: Ubuntu 24.04.5 LTS x86_64. Windows and macOS have not been run here.
+- Worker engines confirmed on generated fixtures: OCR read “Refundable deposit” and “Security deposit 90000”; Whisper returned a spoken line containing “Deposit” with word times; loudness bars were saved.
+- Native Peekit window on this Ubuntu machine: welcome, Library folder switches, processing `deposit-sample.mp4`, search for “deposit”, and opening the player at 00:00 all ran against the real index.
+- Frontend `tsc`, Vitest (5 tests), and Vite production build passed.
+- Rust `cargo test --lib`: 11 tests passed.
+
+## Still open
+- Motion is started (search docking, peek, card springs, player open path, welcome hop, unlock drag) and still needs a side-by-side pass against `design/peekit-app.html`.
+- Installers were not built on this Linux machine. GitHub Actions is set up for unsigned Windows and macOS builds.
+- Speed numbers were not measured.
+- MSIX packaging, Mac notarization, Dodo checkout URL, price, and the real app identifier remain owner steps.

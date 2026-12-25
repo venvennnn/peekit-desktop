@@ -45,6 +45,8 @@ function emptyQueue(): QueueSummary {
     etaSeconds: null,
     workerStatus: 'OK',
     jobs: [],
+    readyLatest: 0,
+    latestTotal: 0,
   };
 }
 
@@ -91,11 +93,13 @@ export const api = {
       return {
         recentSearches: [],
         recentMoments: [],
-        collections: [],
+        jumpBack: [],
         indexedVideoCount: 0,
         indexedImageCount: 0,
         waitingVideoCount: 0,
         folderCount: 0,
+        readyLatest: 0,
+        latestTotal: 0,
       };
     }
     return invoke<HomeData>('get_home_data');
@@ -157,7 +161,12 @@ export const api = {
   },
 
   async ensurePlayableSource(mediaId: string, startMs: number): Promise<{ url: string; isPreparingProxy: boolean }> {
+    if (!isTauriRuntime()) return { url: '', isPreparingProxy: false };
     return invoke('ensure_playable_source', { mediaId, startMs });
+  },
+
+  async preparePlaybackProxy(mediaId: string): Promise<string> {
+    return invoke<string>('prepare_playback_proxy', { mediaId });
   },
 
   async recordRecentMoment(mediaId: string, timestampMs: number, snippet: string, kind: string): Promise<void> {
@@ -213,6 +222,7 @@ export const api = {
         speechModelBytes: 0,
         ocrModelBytes: 0,
         indexDbBytes: 0,
+        previewBytes: 0,
         proxyCacheBytes: 0,
         proxyCacheLimitBytes: 2 * 1024 * 1024 * 1024,
         totalBytes: 0,

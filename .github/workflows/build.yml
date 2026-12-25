@@ -1,4 +1,4 @@
-name: Build and Test Momentiko
+name: Build and Test Peekit
 
 on:
   push:
@@ -50,11 +50,19 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Download bundled speech and OCR models
+        shell: bash
+        run: bash scripts/download-models.sh
+
+      - name: Download LGPL FFmpeg helpers
+        shell: bash
+        run: bash scripts/download-ffmpeg.sh ${{ matrix.platform }}
+
       - name: Run Rust unit tests
         working-directory: src-tauri
         run: cargo test --lib
 
-      - name: Build Momentiko desktop installer (unsigned if secrets are absent)
+      - name: Build Peekit desktop installer (unsigned if secrets are absent)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -68,7 +76,7 @@ jobs:
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
-          name: momentiko-${{ matrix.platform }}
+          name: peekit-${{ matrix.platform }}
           path: |
             src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/nsis/*.exe

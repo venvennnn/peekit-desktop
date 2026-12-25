@@ -125,6 +125,27 @@ pub fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute("INSERT INTO schema_migrations (version) VALUES (1)", [])?;
     }
 
+    if current < 2 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS speech_words (
+                segment_id TEXT NOT NULL REFERENCES speech_segments(id) ON DELETE CASCADE,
+                start_ms INTEGER NOT NULL,
+                end_ms INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                text TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS preview_frames (
+                media_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+                at_ms INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                PRIMARY KEY (media_id, at_ms)
+            );
+            ALTER TABLE media_items ADD COLUMN width INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE media_items ADD COLUMN height INTEGER NOT NULL DEFAULT 0;",
+        )?;
+        conn.execute("INSERT INTO schema_migrations (version) VALUES (2)", [])?;
+    }
+
     Ok(())
 }
 
@@ -140,6 +161,6 @@ mod tests {
         let ver: i64 = conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(ver, 1);
+        assert_eq!(ver, 2);
     }
 }

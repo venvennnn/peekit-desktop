@@ -51,7 +51,7 @@ impl LicenceConfig {
                 test: "https://test.dodopayments.com".into(),
                 live: "https://live.dodopayments.com".into(),
             },
-            updates_url: "https://momentiko.app/updates".into(),
+            updates_url: "https://peekit.app/updates".into(),
         })
     }
 
@@ -73,11 +73,23 @@ impl LicenceConfig {
 pub fn app_data_dir() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("Momentiko")
+        .join("Peekit")
 }
 
 pub fn db_path() -> PathBuf {
-    app_data_dir().join("momentiko.db")
+    app_data_dir().join("peekit.db")
+}
+
+pub fn models_dir() -> PathBuf {
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("models")));
+    if let Some(p) = bundled {
+        if p.exists() {
+            return p;
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")
 }
 
 pub fn thumbs_dir() -> PathBuf {

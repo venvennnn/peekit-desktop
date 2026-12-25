@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Momentiko",
+  "productName": "Peekit",
   "version": "1.0.0",
-  "identifier": "app.momentiko.desktop",
+  "identifier": "com.example.peekit",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,22 +14,22 @@
     "windows": [
       {
         "label": "main",
-        "title": "Momentiko",
+        "title": "Peekit",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
         "minHeight": 680,
         "resizable": true,
-        "decorations": false,
+        "decorations": true,
         "center": true,
         "visible": true
       },
       {
         "label": "quick",
-        "title": "Momentiko Quick Search",
+        "title": "Peekit Quick Search",
         "url": "index.html#quick",
-        "width": 980,
-        "height": 612,
+        "width": 640,
+        "height": 420,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -40,10 +40,10 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: https://asset.localhost data: blob:; media-src 'self' asset: https://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost;",
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; media-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost;",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/momentiko/**", "$HOME/**"]
+        "scope": ["$APPDATA/Peekit/**", "$HOME/**", "$LOCALDATA/Peekit/**"]
       }
     }
   },
@@ -57,7 +57,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/momentiko-worker"],
+    "externalBin": ["binaries/peekit-worker"],
     "resources": ["models/*"],
     "windows": {
       "certificateThumbprint": null,
