@@ -13,19 +13,19 @@ Resume from the first unchecked item.
 - [x] Step 6: Quick search (shortcut, small window, tray / menu bar)
 - [x] Step 7: Settings and empty/error states
 - [x] Step 8: Unlock (free window, locked matches, licence keys)
-- [ ] Step 9: Motion pass against the prototype
+- [x] Step 9: Motion pass against the prototype
 - [ ] Step 10: Release (speed, accessibility, tests, installers, store text)
 
 ## Verification
 - System under test: Ubuntu 24.04.5 LTS x86_64. Windows and macOS have not been run here.
 - Worker engines confirmed on generated fixtures: OCR read “Refundable deposit” and “Security deposit 90000”; Whisper returned a spoken line containing “Deposit” with word times; loudness bars were saved.
 - Native Peekit window on this Ubuntu machine: search for “deposit” returned real hits in `deposit-sample.mp4` and `deposit-two-moments.mp4`. Result cards showed the frame nearest the match. Opening the 00:04 match played from that second, the clock advanced, and Next match moved the picture to the later deposit frame. Library showed both videos ready.
-- Frontend `tsc`, Vitest (7 tests), and Vite production build passed.
+- Frontend `tsc`, Vitest (8 tests), and Vite production build passed.
 - Rust `cargo test --lib`: 13 tests passed.
-- GitHub Actions on `2e6e37e` compiled and passed Rust tests on Windows and macOS. Windows NSIS finished, then the MSI failed because `peekit-worker.exe` was installed twice. macOS compiled the app, then signing failed because the Apple certificate secret was blank. Those packaging steps are being corrected. Windows and macOS runtime are still unconfirmed here.
+- GitHub Actions on `348edcc`: Frontend and Desktop (windows) succeeded. Windows produced `Peekit_1.0.0_x64-setup.exe` and `Peekit_1.0.0_x64_en-US.msi`. Desktop (macos) was cancelled because GitHub could not assign a hosted macOS runner. Windows and macOS runtime are still unconfirmed here.
+- Motion pass on this Ubuntu machine, native Peekit beside `design/peekit-app.html`: peek, search rearrange, open, leap, wave drag, skim, and quick search matched. Library now keeps finished videos with a tick. Welcome now opens as a peephole and hops along a sound wave. The unlock sheet stays open across refreshes and can be dragged closed.
 
 ## Still open
-- Motion is started (search docking, peek, card springs, player open path, leap, skim wave, welcome hop, unlock drag) and still needs a full side-by-side pass against `design/peekit-app.html`.
-- Installers were not built on this Linux machine. GitHub Actions is set up for unsigned Windows and macOS builds.
-- Speed numbers were not measured.
+- Step 10: speed measurements, remaining release checks, and store submission.
+- A macOS installer still needs a successful GitHub Actions run. The last macOS job never started.
 - MSIX packaging, Mac notarization, Dodo checkout URL, price, and the real app identifier remain owner steps.

@@ -829,19 +829,29 @@ fn hide_quick_search(app: AppHandle) {
 }
 
 #[tauri::command]
-fn pick_folder_dialog(app: AppHandle) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    app.dialog().file().blocking_pick_folder().map(|p| p.to_string())
+async fn pick_folder_dialog(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog().file().blocking_pick_folder().map(|p| p.to_string())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[tauri::command]
-fn pick_video_dialog(app: AppHandle) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    app.dialog()
-        .file()
-        .add_filter("Video", &["mp4", "mov", "mkv", "webm", "m4v", "avi"])
-        .blocking_pick_file()
-        .map(|p| p.to_string())
+async fn pick_video_dialog(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog()
+            .file()
+            .add_filter("Video", &["mp4", "mov", "mkv", "webm", "m4v", "avi"])
+            .blocking_pick_file()
+            .map(|p| p.to_string())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[tauri::command]
@@ -899,6 +909,7 @@ fn run_speed_check(file_path: String) -> Result<Vec<SpeedCheckResult>, String> {
     for model in ["base", "small"] {
         let started = std::time::Instant::now();
         let samples = media::stream_audio_16k_mono(&path).unwrap_or_default();
+        let mut peak_memory_mb = process_memory_mb();
         let transcript;
         let used_gpu;
         #[cfg(feature = "whisper")]
@@ -914,11 +925,12 @@ fn run_speed_check(file_path: String) -> Result<Vec<SpeedCheckResult>, String> {
             used_gpu = false;
             transcript = "Speech engine was not compiled into this build.".into();
         }
+        peak_memory_mb = peak_memory_mb.max(process_memory_mb());
         out.push(SpeedCheckResult {
             file_path: file_path.clone(),
             model: model.into(),
             elapsed_ms: started.elapsed().as_millis() as u64,
-            peak_memory_mb: 0.0,
+            peak_memory_mb,
             used_gpu,
             gpu_backend: if used_gpu { "gpu".into() } else { "cpu".into() },
             transcript,
@@ -1152,4 +1164,27 @@ fn setup_desktop(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         }
     }
     Ok(())
+}
+
+fn process_memory_mb() -> f64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            for line in status.lines() {
+                if let Some(rest) = line.strip_prefix("VmHWM:") {
+                    if let Some(kb) = rest.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) {
+                        return kb / 1024.0;
+                    }
+                }
+            }
+        }
+    }
+    let mut sys = sysinfo::System::new();
+    if let Ok(pid) = sysinfo::get_current_pid() {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        if let Some(process) = sys.process(pid) {
+            return process.memory() as f64 / (1024.0 * 1024.0);
+        }
+    }
+    0.0
 }

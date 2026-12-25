@@ -42,6 +42,9 @@ This computer is **Ubuntu 24.04.5 LTS x86_64** (Linux 6.12), not Windows or macO
 25. **Player still frame.** Until the video can paint, the player shows the stored preview nearest the opening second. On this Ubuntu machine the system WebKit had no H.264 decoder until `gstreamer1.0-libav` was installed for local testing. That package is not part of the Windows or macOS app.
 26. **Worker binary name.** The cargo binary is `peekit-worker-build`, then copied to the sidecar name `peekit-worker`. A Windows MSI fails if both files install `peekit-worker.exe`.
 27. **Unsigned CI builds.** Blank Apple signing secrets are removed before `tauri build`. A blank certificate makes the macOS bundler try to sign and fail.
+28. **Welcome wave.** The welcome sound wave uses the prototype drawing formula. It is part of the welcome illustration, not loudness from a user's video.
+29. **Speed check memory.** The development speed check reports the app process peak resident memory measured during the run.
+30. **Folder picker.** The folder and video pickers run off the window thread. A blocking picker on that thread froze the Peekit window on this Ubuntu machine after Add a folder.
 
 ## 3. Libraries and models
 

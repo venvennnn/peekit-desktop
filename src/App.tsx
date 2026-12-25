@@ -30,6 +30,7 @@ import { growAt, leapHeight, leapPose, leapResponse, matchColor, rippleBoost, ty
 import { bindCard, layoutWall, peekaboo } from './motion/wall';
 import { bindSeg, measureGeom, placeSearch, type SearchGeom } from './motion/place';
 import { openSpring, paintOpen, relRect, slotRect } from './motion/playerMotion';
+import { sheetShouldClose } from './motion/sheet';
 import { listen } from '@tauri-apps/api/event';
 import { Icons, Ico } from './ui/Icons';
 import callArt from './assets/art/call.svg';
@@ -98,6 +99,14 @@ function MainApp() {
   const [speedOpen, setSpeedOpen] = useState(false);
   const searchId = useRef(0);
   const searchTimer = useRef<number>(0);
+  const closePlayer = useCallback(() => setPlayer(null), []);
+  const closeUnlock = useCallback(() => setUnlock(false), []);
+  const closeQuick = useCallback(() => setQuick(false), []);
+  const beginWelcome = useCallback(async () => {
+    await api.completeOnboarding();
+    setWelcome(false);
+    setView('library');
+  }, []);
 
   const refresh = useCallback(async () => {
     const [h, f, q, s, p, st, l] = await Promise.all([
@@ -401,6 +410,7 @@ function MainApp() {
             home={home}
             onRefresh={refresh}
             onUnlock={() => setUnlock(true)}
+            onSearch={() => setView('search')}
           />
         </section>
 
@@ -527,7 +537,7 @@ function MainApp() {
             mediaId={player.id}
             startMs={player.atMs}
             term={term}
-            onClose={() => setPlayer(null)}
+            onClose={closePlayer}
             showToast={showToast}
           />
         ) : null}
@@ -535,7 +545,7 @@ function MainApp() {
         {unlock ? (
           <UnlockSheet
             licence={licence}
-            onClose={() => setUnlock(false)}
+            onClose={closeUnlock}
             onActivated={async () => {
               setLicence(await api.getLicenceState());
               setUnlock(false);
@@ -546,7 +556,7 @@ function MainApp() {
 
         {quick ? (
           <QuickPanel
-            onClose={() => setQuick(false)}
+            onClose={closeQuick}
             onOpen={(id, at) => {
               setQuick(false);
               setView('search');
@@ -557,11 +567,7 @@ function MainApp() {
 
         {welcome ? (
           <Welcome
-            onBegin={async () => {
-              await api.completeOnboarding();
-              setWelcome(false);
-              setView('library');
-            }}
+            onBegin={beginWelcome}
           />
         ) : null}
 
@@ -676,12 +682,14 @@ function LibraryView({
   folders,
   home,
   onRefresh,
+  onSearch,
 }: {
   queue: QueueSummary | null;
   folders: FolderItem[];
   home: HomeData | null;
   onRefresh: () => Promise<void>;
   onUnlock: () => void;
+  onSearch: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const blip = useRef<BlipHandle | null>(null);
@@ -721,7 +729,9 @@ function LibraryView({
         <div id="lblip" ref={host} />
         <div>
           <h1>
-            {shownTotal ? (
+            {shownTotal && ready >= shownTotal ? (
+              'Everything is ready to search'
+            ) : shownTotal ? (
               <>
                 <ReadyCount n={ready} /> of your {shownTotal} latest {shownTotal === 1 ? 'video is' : 'videos are'} ready
               </>
@@ -730,15 +740,17 @@ function LibraryView({
             )}
           </h1>
           <p>
-            {queue?.pauseReason === 'BATTERY'
-              ? 'Paused on battery. Plug in, or start now.'
-              : queue?.pauseReason === 'LOW_BATTERY'
-                ? 'Paused because the battery is under 20%.'
-                : queue?.isRunning
-                  ? 'You can keep using your computer.'
-                  : total
-                    ? 'Paused.'
-                    : 'Choose a folder to begin.'}
+            {shownTotal && ready >= shownTotal
+              ? 'New videos will join on their own.'
+              : queue?.pauseReason === 'BATTERY'
+                ? 'Paused on battery. Plug in, or start now.'
+                : queue?.pauseReason === 'LOW_BATTERY'
+                  ? 'Paused because the battery is under 20%.'
+                  : queue?.isRunning
+                    ? 'You can keep using your computer.'
+                    : total
+                      ? 'Paused.'
+                      : 'Choose a folder to begin.'}
           </p>
           {shownTotal ? (
             <LibraryPips total={shownTotal} ready={ready} />
@@ -748,12 +760,16 @@ function LibraryView({
           className="btn y"
           id="run"
           onClick={async () => {
+            if (shownTotal && ready >= shownTotal) {
+              onSearch();
+              return;
+            }
             if (queue?.isRunning) await api.pauseProcessing();
             else await api.startProcessing(true);
             await onRefresh();
           }}
         >
-          {queue?.isRunning ? 'Pause' : 'Process now'}
+          {shownTotal && ready >= shownTotal ? 'Search them' : queue?.isRunning ? 'Pause' : 'Process now'}
         </button>
       </div>
 
@@ -763,49 +779,12 @@ function LibraryView({
 
       <h2>Up next</h2>
       <div id="queue">
-        {jobs.filter((j) => j.status !== 'DONE').slice(0, 60).map((j) => {
-          const src = resolveLocalFileSrc(j.thumbnailPath);
-          const p = Math.max(0, Math.min(1, (j.progressPercent || 0) / 100));
-          return (
-            <div className={`job${j.status === 'RUNNING' ? ' run' : ''}`} key={j.id}>
-              <div className="shot">
-                {src ? <img className="g" src={src} alt="" /> : null}
-                {src ? <img className="c" src={src} alt="" style={{ clipPath: `inset(0 ${100 - p * 100}% 0 0)` }} /> : null}
-                <span className="ln" style={{ left: `${p * 100}%` }} />
-                {j.status === 'DONE' ? (
-                  <span className="ok" style={{ transform: 'scale(1)' }}>
-                    <Ico id="ok" />
-                  </span>
-                ) : null}
-              </div>
-              <b>{j.name}</b>
-              <small>
-                {j.status === 'DONE'
-                  ? 'Ready to search'
-                  : j.status === 'FAILED'
-                    ? `${humanizeErrorCode(j.errorCode)}. ${j.errorMessage || 'Retry when you are ready.'}`
-                    : j.status === 'RUNNING'
-                      ? `Listening, ${fmtMs(j.positionMs)} of ${fmtMs(j.durationMs)}`
-                      : j.status === 'PAUSED'
-                        ? `Paused at ${fmtMs(j.positionMs)} of ${fmtMs(j.durationMs)}`
-                        : `${fmtMs(j.durationMs)} long`}
-              </small>
-              {j.status === 'FAILED' ? (
-                <button className="tap" onClick={() => api.retryJob(j.id).then(onRefresh)}>
-                  Retry
-                </button>
-              ) : null}
-              {j.status === 'WAITING' ? (
-                <button className="tap" onClick={() => api.skipJob(j.id).then(onRefresh)}>
-                  Skip
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
+        {jobs.filter((j) => j.status !== 'SKIPPED').slice(0, 60).map((j) => (
+          <LibraryJob key={j.id} job={j} onRefresh={onRefresh} />
+        ))}
       </div>
-      {!jobs.filter((j) => j.status !== 'DONE').length ? (
-        <p className="empty-note">{jobs.length ? 'Nothing is waiting.' : 'Nothing is waiting. Add a folder to begin.'}</p>
+      {!jobs.length ? (
+        <p className="empty-note">Nothing is waiting. Add a folder to begin.</p>
       ) : null}
 
       <h2>Folders</h2>
@@ -1834,6 +1813,74 @@ function ReadyCount({ n }: { n: number }) {
   );
 }
 
+function LibraryJob({
+  job,
+  onRefresh,
+}: {
+  job: QueueSummary['jobs'][number];
+  onRefresh: () => Promise<void>;
+}) {
+  const tick = useRef<HTMLSpanElement>(null);
+  const seen = useRef(job.status);
+  const src = resolveLocalFileSrc(job.thumbnailPath);
+  const p = Math.max(0, Math.min(1, (job.progressPercent || 0) / 100));
+  useEffect(() => {
+    const el = tick.current;
+    if (!el) return;
+    if (job.status !== 'DONE') {
+      el.style.transform = 'scale(0)';
+      seen.current = job.status;
+      return;
+    }
+    if (seen.current === 'DONE' || calmMotion()) {
+      el.style.transform = 'scale(1)';
+      seen.current = 'DONE';
+      return;
+    }
+    seen.current = 'DONE';
+    const pop = new Spring(0, (v) => {
+      el.style.transform = `scale(${v})`;
+    }, 0.55, 0.38);
+    pop.to(1);
+  }, [job.status]);
+  return (
+    <div className={`job${job.status === 'RUNNING' ? ' run' : ''}`}>
+      <div className="shot">
+        {src ? <img className="g" src={src} alt="" /> : null}
+        {src ? <img className="c" src={src} alt="" style={{ clipPath: `inset(0 ${100 - p * 100}% 0 0)` }} /> : null}
+        <span className="ln" style={{ left: `${p * 100}%` }} />
+        {job.status === 'DONE' ? (
+          <span className="ok" ref={tick}>
+            <Ico id="ok" />
+          </span>
+        ) : null}
+      </div>
+      <b>{job.name}</b>
+      <small>
+        {job.status === 'DONE'
+          ? 'Ready to search'
+          : job.status === 'FAILED'
+            ? `${humanizeErrorCode(job.errorCode)}. ${job.errorMessage || 'Retry when you are ready.'}`
+            : job.status === 'RUNNING'
+              ? `Listening, ${fmtMs(job.positionMs)} of ${fmtMs(job.durationMs)}`
+              : job.status === 'PAUSED'
+                ? `Paused at ${fmtMs(job.positionMs)} of ${fmtMs(job.durationMs)}`
+                : `${fmtMs(job.durationMs)} long`}
+      </small>
+      {job.status === 'FAILED' ? (
+        <button className="tap" onClick={() => api.retryJob(job.id).then(onRefresh)}>
+          Retry
+        </button>
+      ) : null}
+      {job.status === 'WAITING' ? (
+        <button className="tap" onClick={() => api.skipJob(job.id).then(onRefresh)}>
+          Skip
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function LibraryPips({ total, ready }: { total: number; ready: number }) {
   const prev = useRef(ready);
   const host = useRef<HTMLDivElement>(null);
@@ -1874,44 +1921,71 @@ function UnlockSheet({
   const host = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLElement>(null);
   const dim = useRef<HTMLDivElement>(null);
+  const fan = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    if (host.current) mountBlip(host.current).mood('happy').hop(0.6);
+    const blip = host.current ? mountBlip(host.current).mood('idle') : null;
     const Sheet = new Spring(1, (v) => {
       if (sheet.current) sheet.current.style.transform = `translateY(${v * 100}%)`;
       if (dim.current) dim.current.style.opacity = String(clamp(1 - v, 0, 1));
     }, 0.86, 0.36);
+    const Fan = new Spring(0, (v) => {
+      fan.current?.querySelectorAll('img').forEach((img, i) => {
+        const s = i - 1;
+        (img as HTMLElement).style.transform = `translate(${s * v * 104}px,${Math.abs(s) * v * 16 - (1 - v) * -30}px) rotate(${s * v * 11}deg) scale(${0.7 + 0.3 * v})`;
+        (img as HTMLElement).style.filter = `grayscale(${clamp(1 - v, 0, 1)})`;
+      });
+    }, 0.58, 0.5);
     Sheet.set(1);
+    Fan.set(0);
     Sheet.to(0);
+    Fan.to(1, { wait: 0.2 });
+    const hop = window.setTimeout(() => blip?.mood('happy').hop(0.6), 330);
     const el = sheet.current;
-    if (!el) return;
+    if (!el) return () => clearTimeout(hop);
     let id: number | null = null;
     let y0 = 0;
+    let velocity = 0;
+    let lastY = 0;
+    let lastT = 0;
     const down = (e: PointerEvent) => {
       if ((e.target as HTMLElement).closest('button,input')) return;
       id = e.pointerId;
       y0 = e.clientY - Sheet.x * el.offsetHeight;
+      lastY = e.clientY;
+      lastT = e.timeStamp;
+      velocity = 0;
       el.setPointerCapture(id);
     };
     const move = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
-      const d = (e.clientY - y0) / el.offsetHeight;
+      const h = el.offsetHeight || 1;
+      const d = (e.clientY - y0) / h;
+      const dt = Math.max(1, e.timeStamp - lastT);
+      velocity = velocity * 0.6 + ((e.clientY - lastY) / dt) * 1000 / h * 0.4;
+      lastY = e.clientY;
+      lastT = e.timeStamp;
       Sheet.set(d < 0 ? d * 0.18 : d);
     };
     const up = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
       id = null;
-      if (Sheet.x > 0.35) Sheet.to(1, { damp: 1, done: onClose });
-      else Sheet.to(0, { damp: 0.82 });
+      if (sheetShouldClose(Sheet.x, velocity)) Sheet.to(1, { v: velocity, damp: 1, done: () => closeRef.current() });
+      else Sheet.to(0, { v: velocity, damp: 0.82 });
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
     return () => {
+      clearTimeout(hop);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
     };
-  }, [onClose]);
+  }, []);
   const price = licence?.priceLabel || licenceConfig.priceLabel;
   const canBuy = !!licence?.checkoutConfigured;
   return (
@@ -1919,7 +1993,7 @@ function UnlockSheet({
       <div id="dim" ref={dim} style={{ opacity: 0 }} onClick={onClose} />
       <section id="sheet" role="dialog" aria-labelledby="sh" ref={sheet}>
         <div className="grab" />
-        <div id="fan" aria-hidden="true">
+        <div id="fan" aria-hidden="true" ref={fan}>
           <img src={paintArt} alt="" />
           <img src={pastaArt} alt="" />
           <img src={routerArt} alt="" />
@@ -2020,18 +2094,53 @@ function QuickPanel({ onClose, onOpen }: { onClose: () => void; onOpen: (id: str
   );
 }
 
+function welcomeLevel(j: number) {
+  // Same drawing formula as the prototype welcome wave. This is not a user's recording.
+  const len = 756;
+  return 0.16 + 0.7 * Math.abs(Math.sin(j * 1.7 + len) * Math.cos(j * 0.43)) * (0.55 + 0.45 * Math.sin(j * 0.11 + len) ** 2);
+}
+
+function drawWelcomeWave(canvas: HTMLCanvasElement | null, progress: number) {
+  if (!canvas) return;
+  const d = Math.min(2, devicePixelRatio || 1);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
+  if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) {
+    canvas.width = Math.round(w * d);
+    canvas.height = Math.round(h * d);
+  }
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const n = Math.max(1, Math.floor(w / 9));
+  for (let j = 0; j < n; j++) {
+    const p = (j + 0.5) / n;
+    const mark = j === Math.round(0.68 * n - 0.5);
+    const bh = mark ? h : Math.max(6, welcomeLevel(j) * h * 0.8);
+    const bw = mark ? 8 : 4.5;
+    g.fillStyle = mark ? '#FFD23F' : p <= progress ? '#fff' : '#7F9CFF';
+    g.fillRect(p * w - bw / 2, h / 2 - bh / 2, bw, bh);
+  }
+}
+
 function Welcome({ onBegin }: { onBegin: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const wel = useRef<HTMLElement>(null);
   const pic = useRef<HTMLDivElement>(null);
   const word = useRef<HTMLDivElement>(null);
+  const wave = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const beginRef = useRef(onBegin);
+  beginRef.current = onBegin;
   useEffect(() => {
-    const blip = host.current ? mountBlip(host.current).mood('look') : null;
+    const blip = host.current ? mountBlip(host.current) : null;
+    blip?.mood('look').ahead();
     const layout = () => {
       const s = stage.current;
       const p = pic.current;
-      if (!s || !p) return { x: 0, w: 640, wy: 400 };
+      if (!s || !p) return { x: 0, w: 640, wy: 400, wh: 52 };
       const w = s.clientWidth;
       const h = s.clientHeight;
       const pw = Math.min(w - 80, (h - 236) * (16 / 9), 760);
@@ -2039,17 +2148,34 @@ function Welcome({ onBegin }: { onBegin: () => void }) {
       const x = (w - pw) / 2;
       const y = Math.max(20, (h - ph - 226) / 2);
       Object.assign(p.style, { left: `${x}px`, top: `${y}px`, width: `${pw}px`, height: `${ph}px`, marginLeft: '0' });
-      return { x, w: pw, wy: y + ph + 112 };
+      const wy = y + ph + 112;
+      if (wave.current) Object.assign(wave.current.style, { left: `${x}px`, top: `${wy}px`, width: `${pw}px`, height: '52px' });
+      return { x, w: pw, wy, wh: 52 };
     };
     let g = layout();
-    const Wk = new Spring(0, (k) => {
+    let progress = 0;
+    let wordScale = 0;
+    const paint = () => {
       const color = pic.current?.querySelector('.c') as HTMLElement | null;
-      if (color) color.style.clipPath = `inset(0 ${100 - (k / 0.68) * 100}% 0 0)`;
-      const hop = Math.abs(Math.sin((k / 0.68) * Math.PI * 4)) * 34;
-      if (host.current) host.current.style.transform = `translate(${g.x + k * g.w - 44}px,${g.wy - 104 - hop}px)`;
-      if (word.current) word.current.style.transform = `translate(${g.x + 0.68 * g.w}px,${g.wy + 56}px) translateX(-50%)`;
+      if (color) color.style.clipPath = `inset(0 ${100 - (progress / 0.68) * 100}% 0 0)`;
+      const hop = Math.abs(Math.sin((progress / 0.68) * Math.PI * 4)) * 34;
+      if (host.current) {
+        host.current.style.transform = `translate(${g.x + progress * g.w - 44}px,${g.wy - 104 - hop}px) rotate(${clamp(Wk.v * 7, -9, 9)}deg)`;
+      }
+      if (word.current) {
+        word.current.style.transform = `translate(${g.x + 0.68 * g.w}px,${g.wy + g.wh + 4}px) translateX(-50%) scale(${wordScale})`;
+      }
+      drawWelcomeWave(wave.current, progress);
+    };
+    const Wk = new Spring(0, (k) => {
+      progress = k;
+      paint();
     }, 1, 1.5);
-    const Wo = new Spring(1, (v) => {
+    const Wy = new Spring(0, (v) => {
+      wordScale = Math.max(0, v);
+      paint();
+    }, 0.6, 0.4);
+    const Wo = new Spring(0, (v) => {
       const el = wel.current;
       if (!el) return;
       const k = clamp(1 - v, 0, 1);
@@ -2058,32 +2184,53 @@ function Welcome({ onBegin }: { onBegin: () => void }) {
         el.style.webkitMaskImage = '';
         return;
       }
-      const R = k * k * Math.hypot(el.clientWidth, el.clientHeight) * 1.05;
-      const mask = `radial-gradient(circle at ${el.clientWidth / 2}px ${el.clientHeight * 0.42}px, transparent ${R}px, #000 ${R + 1.5}px)`;
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      const R = k * k * Math.hypot(width, height) * 1.05;
+      const mask = `radial-gradient(circle at ${width / 2}px ${height * 0.42}px, transparent ${R}px, #000 ${R + 1.5}px)`;
       el.style.maskImage = mask;
       el.style.webkitMaskImage = mask;
     }, 1, 0.75);
-    Wo.set(1);
+    Wo.set(0);
+    Wk.set(0);
+    Wy.set(0);
+    paint();
+    if (calmMotion()) {
+      Wo.set(1);
+      Wk.set(0.68);
+      Wy.set(1);
+      blip?.mood('happy');
+    } else {
+      Wo.to(1, { resp: 0.55 });
+    }
     const t = window.setTimeout(() => {
+      if (calmMotion()) return;
       Wk.to(0.68, {
         done: () => {
           blip?.mood('happy').hop(0.6);
-          if (word.current) word.current.style.opacity = '1';
+          Wy.to(1);
         },
       });
     }, 350);
     const ro = new ResizeObserver(() => {
       g = layout();
+      paint();
     });
     if (stage.current) ro.observe(stage.current);
     (wel.current as HTMLElement & { leave?: () => void }).leave = () => {
-      Wo.to(0, { resp: 1, done: onBegin });
+      clearTimeout(t);
+      blip?.mood('happy');
+      if (calmMotion()) {
+        beginRef.current();
+        return;
+      }
+      Wo.to(0, { resp: 1, done: () => beginRef.current() });
     };
     return () => {
       clearTimeout(t);
       ro.disconnect();
     };
-  }, [onBegin]);
+  }, []);
   return (
     <section id="welcome" role="dialog" aria-label="Welcome" ref={wel}>
       <div id="wstage" ref={stage}>
@@ -2091,8 +2238,9 @@ function Welcome({ onBegin }: { onBegin: () => void }) {
           <img className="g" src={callArt} alt="" />
           <img className="c" src={callArt} alt="" />
         </div>
+        <canvas id="wwave" ref={wave} />
         <div id="wblip" ref={host} />
-        <div id="wword" ref={word} style={{ opacity: 0 }}>
+        <div id="wword" ref={word}>
           deposit
         </div>
       </div>

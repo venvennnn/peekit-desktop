@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Spring } from '../motion/spring';
 import { paintOpen } from '../motion/playerMotion';
+import { sheetShouldClose } from '../motion/sheet';
 
 describe('motion interrupt', () => {
   it('redirects from the current value and keeps speed', () => {
@@ -33,5 +34,11 @@ describe('motion interrupt', () => {
     expect(frame.style.width).toBe('640px');
     expect(frame.style.height).toBe('360px');
     expect(shade.style.opacity).toBe('1');
+  });
+
+  it('closes the unlock sheet on a long drag or a downward flick', () => {
+    expect(sheetShouldClose(0.2, 0)).toBe(false);
+    expect(sheetShouldClose(0.4, 0)).toBe(true);
+    expect(sheetShouldClose(0.22, 1.1)).toBe(true);
   });
 });
