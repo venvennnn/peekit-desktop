@@ -1,0 +1,14 @@
+{
+  "provider": "dodo_payments",
+  "mode": "test",
+  "priceLabel": "[YOUR PRICE]",
+  "checkoutUrl": "",
+  "productId": "",
+  "maxComputers": 3,
+  "freeVideoLimit": 20,
+  "apiBaseUrl": {
+    "test": "https://test.dodopayments.com",
+    "live": "https://live.dodopayments.com"
+  },
+  "updatesUrl": "https://momentiko.app/updates"
+}

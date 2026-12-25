@@ -1,0 +1,56 @@
+/* Momentiko Design Tokens — Section 5 of desktop-app-build-prompt.md */
+:root {
+  /* Core palette */
+  --cobalt: #1f4bff;
+  --cobalt-light: #3560ff;
+  --deep-cobalt: #1233c4;
+  --ink: #0c1b4d;
+  --ink-panel: #22357a;
+  --ink-muted: #c9d3f5;
+  --yellow: #ffd23f;
+  --yellow-light: #ffe27a;
+  --yellow-soft: #ffe9a3;
+  --coral: #ff7a59;
+  --coral-soft: #ffb59e;
+  --pale-coral: #ffe3da;
+  --coral-ink: #a02e10;
+  --mint: #8fe0c0;
+  --mint-soft: #d3f3e5;
+  --mint-ink: #0b5c40;
+  --ground: #eef2ff;
+  --pale-blue: #dde5ff;
+  --blue-soft: #a9bfff;
+  --blue-mid: #7f9cff;
+  --blue-line: #cbd6fa;
+  --blue-key: #c3cef5;
+  --muted-text: #4a5680;
+  --switch-off: #6a769f;
+  --white: #ffffff;
+  --focus-ring: #ff7a59;
+
+  /* Typography */
+  --font-sans: 'Figtree', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Radii (large & scaled with container size) */
+  --r-thumb: 17px;
+  --r-card: 26px;
+  --r-card-lg: 30px;
+  --r-panel: 32px;
+  --r-panel-lg: 38px;
+  --r-modal: 44px;
+  --r-pill: 999px;
+
+  /* Layout */
+  --sidebar-width: 236px;
+  --sidebar-width-compact: 78px;
+  --titlebar-height: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
